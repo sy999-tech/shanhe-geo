@@ -242,3 +242,7 @@ footer button+button{margin-left:10px}
 .facets select{font-size:var(--small);padding:9px;color:var(--ink)}
 .facets button{min-height:39px;padding:0 8px}
 @media(max-width:650px){.facets{gap:6px}.facets button{padding:0}.facets select{padding:8px 4px}}
+
+.facets{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr) minmax(0,1fr) auto}
+.facets select:disabled{color:#69746e;background:#f1f3ef}
+@media(max-width:720px){.facets{grid-template-columns:1fr 1fr;gap:9px}.facets button{justify-self:start}}

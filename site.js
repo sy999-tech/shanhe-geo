@@ -47,8 +47,8 @@ async function api(url,data){
  if(!res.ok){if(res.status===401&&S?.user){modal.close();await load()}throw Error(j.error||'操作未完成')}
  return j
 }
-let course='',teacher=''
-function reset(){course=teacher=path=q=fmt=cost=sort=tab='';more=30}
+let group='',course='',teacher=''
+function reset(){group=course=teacher=path=q=fmt=cost=sort=tab='';more=30}
 let loading=0, epoch=0, pendingUpdate=false, syncing=false
 async function load(){
  const req=++epoch
@@ -124,13 +124,18 @@ function renderList(){
  if(academic){
   const courseOf=x=>x.folder.startsWith('学科课程/')&&!x.folder.endsWith('待补充培养方案')?x.folder.split('/').at(-2):''
   const distinct=a=>[...new Set(a.filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh'))
-  const courses=distinct(list.map(courseOf))
+  const groupOf=x=>courseOf(x)?x.folder.split('/').at(-3):''
+  const places=S.folders.filter(f=>under(f,path)&&f.startsWith('学科课程/')&&!f.endsWith('待补充培养方案')).map(folder=>({folder}))
+  const groups=[...new Set(places.map(groupOf).filter(Boolean))]
+  if(!groups.includes(group))group=''
+  if(group)list=list.filter(x=>groupOf(x)===group)
+  const courses=group?distinct(places.filter(x=>groupOf(x)===group).map(courseOf)):[]
   if(!courses.includes(course))course=''
   if(course)list=list.filter(x=>courseOf(x)===course)
   const teachers=distinct(list.map(x=>x.teacher))
   if(teacher!=='未标注教师'&&!teachers.includes(teacher))teacher=''
   if(teacher)list=list.filter(x=>teacher==='未标注教师'?!x.teacher:x.teacher===teacher)
-  filters=`<div class="facets"><label>课程<select id="course" aria-label="课程"><option value="">全部课程</option>${opt(courses,course)}</select></label><label>授课教师<select id="teacher" aria-label="授课教师"><option value="">全部教师</option>${opt([...teachers,'未标注教师'],teacher)}</select></label>${btn('resetFilters','重置','','link')}</div>`
+  filters=`<div class="facets"><label>课程大类<select id="group" aria-label="课程大类"><option value="">全部大类</option>${opt(groups,group)}</select></label><label>具体课程<select id="course" aria-label="具体课程" ${group?'':'disabled'}><option value="">${group?'全部课程':'请先选大类'}</option>${opt(courses,course)}</select></label><label>授课教师<select id="teacher" aria-label="授课教师"><option value="">全部教师</option>${opt([...teachers,'未标注教师'],teacher)}</select></label>${btn('resetFilters','重置','','link')}</div>`
  }
  if(q)list=list.filter(x=>[x.title,x.folder,x.author,x.teacher].join(' ').toLowerCase().includes(q.toLowerCase().trim()))
  if(fmt&&fmt!=='全部格式')list=list.filter(x=>({'文档':['DOCX','DOC'],'PPT':['PPT','PPTX'],'图片':['JPG','JPEG','PNG','WEBP','GIF','BMP','TIF','TIFF','AVIF'],'链接':['网盘','官网']}[fmt]||[fmt]).includes(x.ext))
@@ -143,7 +148,7 @@ function renderList(){
  ${!home?btn('support','客服与问题反馈','','link'):''}
  ${!home&&S.items.some(x=>x.mine&&(stale(x)||x.errors))?'<p class="notice">有资料收到报错，或网盘链接已超过 30 天未更新。请进入「我的上传」核对。</p>':''}
  ${filters}
- ${subs.length&&!course&&!teacher?`<div class="subgrid">${subs.map(n=>{let p=path+'/'+n;return btn('path',ic('folder',20)+esc(n)+'<small>'+S.items.filter(x=>x.status!=='hidden'&&under(x.folder,p)).length+'</small>',p)}).join('')}</div>`:''}
+ ${subs.length&&(!group||parts.length>=4)&&!course&&!teacher?`<div class="subgrid">${subs.map(n=>{let p=path+'/'+n;return btn('path',ic('folder',20)+esc(n)+'<small>'+S.items.filter(x=>x.status!=='hidden'&&under(x.folder,p)).length+'</small>',p)}).join('')}</div>`:''}
  ${path==='学科课程'?'<p class="hint">请选择年级和培养方向。2023 级优师计划已按教务部原表整理，其他方向等待对应方案。</p>':''}
  <div class="tools"><span>共 ${list.length} 份</span><select aria-label="资料格式" id="fmt">${opt(['全部格式','PPT','文档','PDF','图片','链接'],fmt)}</select><select aria-label="价格" id="cost">${opt(['全部价格','免费','付费'],cost)}</select><select aria-label="排序" id="sort">${opt(['最新发布','最近更新','按名称','评论最多'],sort)}</select></div>
  ${list.slice(0,more).map(row).join('')||empty(q||fmt&&fmt!=='全部格式'||cost&&cost!=='全部价格'?'没有匹配的资料，试试其他筛选条件。':home?'这里还没有资料，欢迎上传第一份。':'这里暂时没有资料。',home?btn('upload','上传资料','','link'):btn('page','浏览资料库','资料库','link'))}
@@ -197,7 +202,7 @@ function payments(){return `<div class="radios"><label><input type="radio" name=
  <label class="check"><input type="checkbox" name="rights" value="yes" required>我有权分享或出售此资料，已排除个人作业、隐私信息和未授权内容。</label>`}
 function write(x={},d={}){
  const editing=!!x.id
- const f=x.folder||S.folders.find(v=>under(v,path)&&(!course||v.split('/').at(-2)===course))||S.folders[0]
+ const f=x.folder||S.folders.find(v=>under(v,path)&&(!group||v.split('/').at(-3)===group)&&(!course||v.split('/').at(-2)===course))||S.folders[0]
  dialog(editing?'编辑资料':'上传资料',`<form data-form="${editing?'edit':'upload'}" data-id="${x.id||''}">
  ${editing?'<input type="hidden" name="original" value="'+esc(d.original)+'">':''}
  ${fld('资料名称','title',x.title,250,true,'填写课程与资料主题')}
@@ -253,7 +258,7 @@ document.addEventListener('input',e=>{
 })
 document.addEventListener('change',e=>{
  const t=e.target
- if(t.id==='course'||t.id==='teacher'){
+ if(t.id==='group'){group=t.value;course=teacher='';more=30;renderList()}else if(t.id==='course'||t.id==='teacher'){
  if(t.id==='course'){course=t.value;teacher=''}else teacher=t.value
  more=30;renderList()
  }else if(['fmt','cost','sort'].includes(t.id)){
@@ -301,9 +306,9 @@ document.addEventListener('click',async e=>{
  case 'nextnote':scene=(scene+1)%notes.length;$('.fieldnote button').innerHTML=ic('compass',25)+'<span>地貌手记</span><i></i>'+notes[scene][0]+ic('more',16);$('.fieldnote button').click();break
  case 'close':modal.close();break
  case 'page':reset();page=v;await load();window.scrollTo(0,0);break
- case 'path':reset();path=v;library();if(innerWidth<760)$('#results').scrollIntoView({block:'start'});break
+ case 'path':reset();path=v;if(path.startsWith('学科课程/')&&path.split('/').length>=4)group=path.split('/')[3];library();if(innerWidth<760)$('#results').scrollIntoView({block:'start'});break
  case 'tab':reset();tab=v;library();break
- case 'resetFilters':course=teacher=q=fmt=cost=sort='';more=30;$('#query').value='';renderList();break
+ case 'resetFilters':group=course=teacher=q=fmt=cost=sort='';more=30;$('#query').value='';renderList();break
  case 'clear':q='';$('#query').value='';$('#query').focus();page==='互助社区'?filterPosts():renderList();break
  case 'more':more+=30;renderList();break
  case 'refresh':await load();break
@@ -316,7 +321,8 @@ document.addEventListener('click',async e=>{
  case 'return':sendBack(v);break
  case 'claim':dialog('绑定线上开发者',`<form data-form="claim">${fld('本机开发者工作台提供的绑定码','key','',128,true,'','password')}${submit('绑定此账号')}</form>`);break
  case 'logout':await api('logout',{});modal.close();await load();break
- case 'plan':dialog('培养方案','<p>目前已收录北京师范大学（珠海校区）2023 级本科生培养方案 · 地理科学（优师计划）。共 9 组课程，92 个课程与模块。其他年级、公费师范和非师范方向单独管理。</p><a class="link" href="https://geo.bnuzh.edu.cn/jyjx/bksjy/zyjsrcpy/index.htm" target="_blank" rel="noreferrer">查看地理系专业概览 ↗</a>');break
+ case 'plan':dialog('培养方案','<p>目前已收录北京师范大学（珠海校区）2023 级本科生培养方案 · 地理科学（优师计划）。共 9 组课程，92 个课程与模块。其他年级、公费师范和非师范方向单独管理。</p><a class="link" href="https://geo.bnuzh.edu.cn/jyjx/bksjy/zyjsrcpy/index.htm" target="_blank" rel="noreferrer">查看地理系专业概览 ↗</a>'+btn('planList','查看或上传培养方案','','primary'));break
+ case 'planList':modal.close();page='资料库';reset();path='教务资料/培养方案';shell();break
  case 'about':dialog('资料使用说明','<h3>分享前请核对</h3><p>只上传有权分享的内容，排除个人作业、成绩、私人联系方式和未授权教材。网盘分享请及时续期，收到报错后可在「我的上传」编辑链接。</p><h3>扫码与核实</h3><p>请先确认资料和收款人信息。上传者在微信核对到账后，进入「我的空间」的「收款核实」放行。遇到问题可在资料页留言，请勿公开支付截图或个人信息。</p><h3>账号信息</h3><p>本平台保存注册时填写的姓名和学号，公开互动仅显示昵称。请勿分享密码，谨慎打开外部链接或含宏文件。</p>');break
  case 'item':await detail(v);break
  case 'review':review();break

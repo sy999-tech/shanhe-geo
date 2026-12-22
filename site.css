@@ -626,3 +626,41 @@ dialog:has(#resourceForm){width:min(710px,94vw)}
 #composer .ink-preview{max-height:80px}
 #composer .pen-tools button{padding-block:2px}
 @media(max-width:480px){.pen-tools button{padding-inline:6px}#composer .writing{gap:2px}#composer .ink-preview{max-height:62px}}
+
+/* Device installation */
+.install-shell{width:min(1000px,92%);margin:clamp(18px,6vh,68px) auto}
+.install-panel{display:grid;grid-template-columns:42% 1fr;background:var(--paper);margin:18px 0 30px;border:1px solid var(--line);overflow:hidden;border-radius:22px;box-shadow:0 16px 50px #143f370c}
+.install-landscape{padding:52px 38px;background:linear-gradient(#fff2d9 0%,#fff2d9cc 24%,transparent 54%),url(atlas.png) 58% center/cover;color:#133f36}
+.install-landscape img{border-radius:19px;box-shadow:0 3px 16px #143f3721}
+.install-landscape h1{font:900 48px/1.4 var(--serif);margin:16px 0 4px}
+.install-landscape p{font-size:18px;font-weight:600}
+.install-guide{padding:clamp(24px,4vw,48px)}
+.install-guide h2{font-size:26px}
+.install-guide p{margin:9px 0 16px;color:var(--dim)}
+.platforms{display:flex;gap:5px;padding:5px;border-radius:11px;background:#edf1ec;margin:25px 0 18px}
+.platforms button{flex:1;min-height:38px;border-radius:7px;font-size:14px}
+.platforms [aria-pressed=true]{background:white;color:var(--green);box-shadow:0 2px 6px #143f3714;font-weight:600}
+.install-steps ol{margin:15px 0 20px;padding-inline-start:23px}
+.install-steps li{padding:5px 0 5px 4px}
+.install-steps li::marker{color:var(--green);font-weight:600}
+.install-notes{margin:23px 0;padding:20px 0;border-block:1px solid var(--line)}
+.install-notes p{margin-bottom:8px}
+.install-guide .primary,.install-guide .light{width:100%}
+.install-status:empty{display:none}
+.install-entry{display:inline-flex;gap:6px;align-items:center;color:var(--green);font-size:14px;font-weight:600}
+.paper .install-entry{margin-left:20px}
+.device-buttons{display:flex;gap:10px;flex-wrap:wrap}
+.pay-reminder.device{grid-template-columns:1fr;gap:9px}
+.pay-reminder.device .light{min-height:36px;padding:7px 12px}
+@media(max-width:720px){
+ .install-panel{display:block;margin-top:10px}
+ .install-landscape{padding:26px 20px;background:linear-gradient(90deg,#fff2d9 0%,#fff2d9e0 39%,transparent 95%),url(atlas.png) center 46%/cover}
+ .install-landscape img{width:48px;height:48px;border-radius:12px}
+ .install-landscape h1{font-size:31px;margin:6px 0 0}
+ .install-landscape p{font-size:14px}
+ .install-guide{padding:21px 16px}
+ .install-guide h2{font-size:21px}
+ .platforms{margin:14px 0 10px;gap:2px}
+ .platforms button{font-size:13px}
+ .install-steps ol{margin:8px 0}
+}

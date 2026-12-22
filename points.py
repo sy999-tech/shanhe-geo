@@ -8,7 +8,14 @@ from urllib.parse import urlsplit, urlunsplit
 from flask import g, jsonify, request
 
 
+UPLOAD_UNITS = 4  # integer half-points
+
 def init(db):
+    columns = {row[1] for row in db.execute('pragma table_info(upload_rewards)')}
+    if columns and 'award_units' not in columns:
+        # Rows already present were awarded five points. Keep their exact reversal amount.
+        db.execute('alter table upload_rewards add column award_units integer not null default 10')
+        db.execute('drop trigger if exists adjust_upload')
     db.executescript("""
     CREATE TABLE IF NOT EXISTS point_entries(
         id INTEGER PRIMARY KEY, uid INTEGER NOT NULL REFERENCES users(id),
@@ -32,11 +39,11 @@ def init(db):
     END;
     CREATE TABLE IF NOT EXISTS upload_rewards(
         item INTEGER PRIMARY KEY REFERENCES items(id), uid INTEGER NOT NULL REFERENCES users(id),
-        CHECK (item>0));
+        award_units INTEGER NOT NULL, CHECK (item>0));
     CREATE TRIGGER IF NOT EXISTS adjust_upload AFTER UPDATE OF status ON items
         WHEN (old.status='public')<>(new.status='public') BEGIN
         INSERT INTO point_entries(uid,units,kind,detail)
-        SELECT uid,CASE WHEN new.status='public' THEN 10 ELSE -10 END,
+        SELECT uid,CASE WHEN new.status='public' THEN award_units ELSE -award_units END,
             CASE WHEN new.status='public' THEN 'restore' ELSE 'upload_removed' END,
             CASE WHEN new.status='public' THEN new.title ELSE old.title END
         FROM upload_rewards WHERE item=new.id;
@@ -161,9 +168,9 @@ def check_unique(env,digest,size=0,exclude=0):
 
 def reward_upload(sql,item,digest,title):
     sql('insert into catalog_fingerprints values(?,?)',item,digest)
-    sql('insert into upload_rewards(item,uid) values(?,?)',item,g.uid)
-    sql("insert into point_entries(uid,units,kind,detail) values(?,10,'upload',?)",g.uid,title)
-    return 5
+    sql('insert into upload_rewards(item,uid,award_units) values(?,?,?)',item,g.uid,UPLOAD_UNITS)
+    sql("insert into point_entries(uid,units,kind,detail) values(?,?,'upload',?)",g.uid,UPLOAD_UNITS,title)
+    return UPLOAD_UNITS/2
 
 
 def reward_answer(sql,post,reply,body):

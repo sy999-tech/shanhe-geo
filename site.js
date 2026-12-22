@@ -63,7 +63,7 @@ async function load(){
  let next
  try{next=await api('state')}finally{loading--}
  if(req!==epoch)return
- S=next;resetInbox(S.user?.id||0);document.title=S.settings.brand+' · 地理资料库';document.body.dataset.theme=S.settings.theme
+ S=next;if((S.user?.id||0)!==pushOwner)readDevice();resetInbox(S.user?.id||0);document.title=S.settings.brand+' · 地理资料库';document.body.dataset.theme=S.settings.theme
  if(!S.user){modal.close();page='资料库';reset();auth();showRecoveryLink();return}
  shell();showRecoveryLink();checkPaymentAlerts()
 }
@@ -97,31 +97,7 @@ function notifyKey(){
 }
 function optedIn(){
  if(!S?.user||S.user.guest)return false
- try{return localStorage.getItem(notifyKey())==='on'}catch{return false}
-}
-function reminderControl(){
- if(!S.user||S.user.guest)return ''
- const supported=window.isSecureContext&&'Notification' in window&&typeof Notification.requestPermission==='function'
- const enabled=optedIn()
- const blocked=supported&&Notification.permission==='denied'
- const help=!supported?'当前浏览器不支持系统通知，请在「我的空间 → 收款核实」查看。':blocked?'浏览器已阻止通知。可在网站权限中重新允许。':'买家标记付款时提醒你核实微信账单。请保持网页打开，关闭后无法接收。'
- return `<div class="pay-reminder"><b>收款核实提醒</b><small>${help}</small>
- ${enabled||supported&&!blocked?btn('payAlerts',enabled?'关闭本机通知':'同意接收通知',enabled?'off':'on','light'):''}</div>`
-}
-async function setPayAlerts(mode){
- const key=notifyKey()
- if(mode==='on'){
-  const result=await Notification.requestPermission()
-  if(!S?.user||notifyKey()!==key)return
-  if(result!=='granted'){toast('未开启通知，可在我的空间查看待核实订单。');return}
-  localStorage.setItem(key,'on')
-  toast('已开启本机收款核实提醒')
-  checkPaymentAlerts()
- }else{
-  localStorage.removeItem(key)
-  toast('已关闭本机收款核实提醒')
- }
- for(const panel of document.querySelectorAll('.pay-reminder'))panel.outerHTML=reminderControl()
+ try{return localStorage.getItem(notifyKey())==='on'&&pushState!=='active'}catch{return false}
 }
 function goToReceipts(){
  if(!S?.user||S.user.guest)return
@@ -149,7 +125,7 @@ async function checkPaymentAlerts(){
     notice.onclick=()=>{window.focus();notice.close();goToReceipts()}
    }catch{
     if(!('serviceWorker' in navigator))throw Error()
-    const registration=await navigator.serviceWorker.register('/static/pay-reminder.js')
+    const registration=await appWorker
     if(!registration.active)return
     if(!optedIn()||key!==notifyKey())return
     await registration.showNotification(title,options)
@@ -168,12 +144,13 @@ function rightsReminder(){
  if(!S?.user||modal.open)return
  if(S.muted){
   openFeedbackLink()
+  if(!modal.open)openPushRoute()
   if(!modal.open&&!S.user.guest){
    try{
     const offered=notifyKey()+'-offered'
     if(!optedIn()&&!localStorage.getItem(offered)){
      localStorage.setItem(offered,'1')
-     dialog('收款提醒',reminderControl()+btn('close','继续浏览','','primary'))
+     dialog('系统通知',reminderControl()+btn('close','继续浏览','','primary'))
     }
    }catch{}
   }
@@ -196,7 +173,7 @@ function auth(){
  ${reg?'<label class="check"><input type="checkbox" name="internal" value="yes" required>我确认是北师大学生，承诺不外传资料，同意平台保存姓名、学号及注册和最近登录时间，用于账号管理。普通成员的互动仅显示昵称。</label>':'<label class="check"><input type="checkbox" name="remember">保持登录 14 天</label>'}
  ${submit(reg?'注册并进入':'登录','arrow')}<button type="button" class="link" data-recovery="request">忘记密码？</button>
  </form><div class="small center">${reg?'已有账号？':'还没有账号？'} ${btn('auth',reg?'返回登录':'立即注册',reg?0:1,'link')}</div>
- ${btn('guest','游客浏览','','link')}<p class="small">游客只能浏览，不能上传或下载资料</p>
+ ${btn('guest','游客浏览','','link')}${installLink()}<p class="small">游客只能浏览，不能上传或下载资料</p>
 </section>
  <div class="fieldnote">${btn('note',ic('compass',25)+'<span>地貌手记</span><i></i>'+notes[scene][0]+ic('more',16))}</div></main>`
 }
@@ -265,7 +242,7 @@ function shell(){
  root.innerHTML=`<header><div class="wrap top">${logo()}<nav>${names.map(n=>btn('page',n+(n==='我的空间'&&pending()?' · '+pending():''),n,n===page?'active':'')).join('')}</nav>
  <div class="actions">${S.user.guest?'':btn('inbox',ic('chat',18)+'信息'+badge(S.mail.unread),'','mail-entry')}${S.user.guest?'':btn('upload',ic('upload',17)+'上传资料','','primary')}${S.user.guest?btn('logout','退出游客','','link'):btn('account',esc([...S.user.alias][0]),'','avatar','账号与退出')}</div></div></header>${dueBanner()}
  <main class="wrap main">${page==='资料库'&&S.settings.notice?`<section class="bulletin">${boardLink()}<p>${esc(S.settings.notice.split('\n')[0])}</p><a class="link" href="#feedback" data-act="feedback">问题反馈 ${ic('arrow',15)}</a></section>`:''}<div id="view"></div></main>
- <footer class="wrap">${ic('mountain')}${esc(S.settings.brand)} · ${esc(S.settings.subtitle)}${btn('contact','开发者信息','','link')}${btn('support','客服与反馈','','link')}${btn('donate','打赏开发者','','link')}${btn('about','资料使用说明','','link')}</footer>`
+ <footer class="wrap">${installLink()}${ic('mountain')}${esc(S.settings.brand)} · ${esc(S.settings.subtitle)}${btn('contact','开发者信息','','link')}${btn('support','客服与反馈','','link')}${btn('donate','打赏开发者','','link')}${btn('about','资料使用说明','','link')}</footer>`
  if(page==='资料库'||page==='我的空间')library()
  else if(page==='信息')inboxLayout()
  else if(page==='补缴')repayment()
@@ -654,7 +631,7 @@ function write(x={},d={}){
  <div id="examGrade" hidden>${fld('期末资料成绩备注（选填，仅详情可见）','grade',d.grade,50,false,'例如　期末成绩 90 或综合成绩 92')}</div>
  ${area('资料说明（选填）','description',d.description)}${area('作者介绍（选填）','bio',d.bio,500)}
  ${!editing||x.mine||(S.user.admin&&!x.owner)?payments(x):''}
- ${editing?'':'<small>公开上传可得 5 积分，站内相同文件或链接无法重复发布。</small>'}
+ ${editing?'':'<small>公开上传可得 2 积分，站内相同文件或链接无法重复发布。</small>'}
  ${submit(editing?(x.reason&&x.mine?'修改并重新发布':'保存修改'):'发布资料',editing?'':'upload')}</fieldset></form>`)
  const form=$('#resourceForm')
  form.addEventListener('input',updateNameSample)
@@ -812,9 +789,10 @@ document.addEventListener('click',async e=>{
  case 'refresh':await load();break
  case 'upload':S=await api('state');write();break
  case 'edit':S=await api('state');write(it(v),await api('item/'+v));break
+ case 'testPush':await testPush();break
  case 'payAlerts':await setPayAlerts(v);break
  case 'goReceipts':goToReceipts();break
- case 'account':account();break
+ case 'account':account();readDevice();break
  case 'contact':await showContact();break
  case 'feedback':
  case 'support':
@@ -902,11 +880,12 @@ async function bindOnline(){
 }
 function openFeedbackLink(){
  if(location.hash!=='#feedback'||!S?.user||modal.open)return
+ pendingRoute=''
  history.replaceState(null,'',location.pathname)
  if(!S.user.guest)helpdesk().catch(err=>toast(err.message))
  else dialog('问题反馈','<p>请登录后提交反馈。</p>'+btn('logout','前往登录','','primary'))
 }
-modal.addEventListener('close',openFeedbackLink)
+modal.addEventListener('close',()=>{openFeedbackLink();setTimeout(openPushRoute,0)})
 window.addEventListener('hashchange',openFeedbackLink)
 load().then(bindOnline).then(rightsReminder).catch(()=>{if(!S)root.textContent='站点正在连接中，请稍后刷新重试。'})
 

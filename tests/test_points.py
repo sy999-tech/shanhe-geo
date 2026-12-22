@@ -53,22 +53,22 @@ post(seller,'delete',target='post',id=question)
 assert balance(buyer)==1
 url='https://example.org/resource'
 item=upload(seller,url,price='1.25',qr=img('red'))['id']
-assert balance(seller)==5
+assert balance(seller)==2
 upload(buyer,url+'/?utm_source=test',409)
 assert balance(buyer)==1
 post(buyer,'redeem',409,id=item,price=125)
 post(seller,'redeem',409,id=item,price=125)
 assert not buyer.get('/api/state').json['orders']
-for n in range(25):
+for n in range(63):
     sample=upload(buyer,url+str(n))['id']
-assert balance(buyer)==126
+assert balance(buyer)==127
 post(buyer,'edit',409,folder='教学资源/课程标准',materialYear='2025',title='另一标题',id=sample,link=url)
 post(buyer,'redeem',409,id=item,price=10)
 def redeem(c):
     return c.post('/api/redeem',data=dict(id=item,price=125),headers={'X-Atlas':'1'}).status_code
 with ThreadPoolExecutor(2) as pool:
     assert sorted(pool.map(redeem,[buyer,second]))==[200,409]
-assert balance(buyer)==1 and balance(seller)==6
+assert balance(buyer)==2 and balance(seller)==3
 assert buyer.get('/api/item/'+str(item)).json['access']
 assert buyer.get('/qr/'+str(item)).status_code==403
 order=buyer.get('/api/state').json['orders'][0]
@@ -78,22 +78,22 @@ post(buyer,'paid',403,id=order['id'])
 post(seller,'visibility',id=item)
 assert balance(seller)==0 and buyer.get('/api/item/'+str(item)).json['access']
 post(seller,'visibility',id=item)
-assert balance(seller)==6
+assert balance(seller)==3
 post(seller,'delete',target='item',id=item,confirm='yes')
-assert balance(seller)==0 and balance(buyer)==126
+assert balance(seller)==0 and balance(buyer)==127
 assert buyer.get('/api/state').json['orders'][0]['pointRefunded']
 post(buyer,'delete',target='item',id=sample,confirm='yes')
-assert balance(buyer)==121
+assert balance(buyer)==125
 one=upload(seller,'',file=img('green'))['id']
 stream,_=img('green')
 upload(other,'',409,file=(stream,'changed-name.png'))
 assert balance(other)==0
 upload(other,'',file=img('blue'))
-assert balance(other)==5
+assert balance(other)==2
 post(seller,'delete',target='item',id=one,confirm='yes')
 assert balance(seller)==0
 upload(other,'',file=img('green'))
-assert balance(other)==10
+assert balance(other)==4
 with app.app.app_context():
     app.sql('update users set admin=1 where id=1')
     data=img('pink')[0].read()
@@ -104,6 +104,9 @@ with app.app.app_context():
     app.init()
 upload(other,'',409,file=img('pink'))
 assert len(post(seller,'duplicates')['groups'])==1
+assert balance(other)==4
+for n in range(3):
+    assert upload(other,'https://example.net/more'+str(n))['reward']==2
 assert balance(other)==10
 paid=upload(seller,'https://example.net/wx',price='0.10',qr=img('red'))['id']
 o=post(other,'order',id=paid)
@@ -111,7 +114,7 @@ post(other,'paid',id=o['id'],ref=o['ref'])
 post(other,'redeem',409,id=paid,price=10,ref=o['ref'])
 assert balance(other)==10
 post(seller,'confirm',id=o['id'])
-assert balance(seller)==5 and balance(other)==10
+assert balance(seller)==2 and balance(other)==10
 assert buyer.get('/api/points').json['more']
 print('PASS half points, concurrent check-in & redemption, seller +1, historical and cross-account duplicates, reversal, refund and WeChat separation')
 

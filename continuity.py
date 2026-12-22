@@ -23,7 +23,7 @@ def copy_verified(source,dest):
             names={r[0] for r in snapshot.execute("select name from sqlite_master where type='table'")}
             if not {'users','items','orders'}.issubset(names):raise sqlite3.DatabaseError('Unexpected schema')
             # Restoring old login tokens or unreviewed password changes is unsafe.
-            for table in ('sessions','manual_recovery_requests','code_attempts'):
+            for table in ('push_queue','push_devices','sessions','manual_recovery_requests','code_attempts'):
                 if table in names:snapshot.execute('delete from '+table)
             snapshot.commit()
             if snapshot.execute('pragma quick_check').fetchall()!=[('ok',)]:

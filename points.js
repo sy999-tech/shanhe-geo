@@ -39,7 +39,7 @@ function wallet(el){
  <div class="earn-list">
  <div><div><b>每日签到</b><small>每天一次，北京时间零点更新</small></div><strong>+0.5</strong></div>
  <div><div><b>回答互助问题</b><small>回复他人的问题，每个问题限一次</small></div><strong>+0.5</strong>${btn('page','去回答','互助社区','link')}</div>
- <div><div><b>上传资料</b><small>公开发布，全站相同文件或链接不可重复发布</small></div><strong>+5</strong>${btn('upload','去上传','','link')}</div>
+ <div><div><b>上传资料</b><small>公开发布，全站相同文件或链接不可重复发布</small></div><strong>+2</strong>${btn('upload','去上传','','link')}</div>
  <div><div><b>作品被兑换</b><small>每笔积分订单固定奖励，与资料标价无关</small></div><strong>+1</strong></div>
  </div>
  <p class="hint">回答被删除、资料被下架或删除时会扣回对应奖励。资料重新上架会恢复奖励。若余额为负，后续积分会先补足差额。</p>

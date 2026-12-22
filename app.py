@@ -47,7 +47,7 @@ def revision():
 BACKEND=hashlib.sha256(Path(__file__).read_bytes()+(BASE/'members.py').read_bytes()).hexdigest()
 def release():
     version=hashlib.sha256(BACKEND.encode())
-    for name in ('static/format.js','points.py','static/points.js','messages.py','static/messages.js','proofs.py','static/checkout.js','preview_pdf.py','index.html','static/site.css','static/site.js','static/members.js','static/pay-reminder.js','static/support.js','static/recovery-ui.js','static/mark.svg','static/atlas.png'):
+    for name in ('push.py','static/device.js','static/sw.js','static/app.webmanifest','static/install.html','static/format.js','points.py','static/points.js','messages.py','static/messages.js','proofs.py','static/checkout.js','preview_pdf.py','index.html','static/site.css','static/site.js','static/members.js','static/pay-reminder.js','static/support.js','static/recovery-ui.js','static/mark.svg','static/atlas.png'):
         stat=(BASE/name).stat()
         version.update(f'{stat.st_size}-{stat.st_mtime_ns}'.encode())
     return version.hexdigest()[:20]
@@ -242,7 +242,7 @@ def init():
         first=one("select id,title,body from announcements where id=1")
         if first and first['title']=='v1.2 · 版本已更新！欢迎使用！':
             reminder=('上传者请注意：发布收费资料后，买家标记付款时，请先核对微信账单，再到「我的空间 → 收款核实」点击「确认到账」，手动开放资料。'
-                      '\n登录时可自愿开启收款提醒，也可在账号设置中开关。接收提醒需保持网页打开。'
+                      '\n登录后可在账号设置中开启系统通知，需设备和网络支持。'
                       '\n微信网页扫码支付问题正在解决中。')
             body=reminder+'\n\n'+first['body'].strip()
             sql("update announcements set body=?,version=version+1 where id=1",body)
@@ -314,7 +314,7 @@ limits=defaultdict(deque)
 lock=Lock()
 @app.before_request
 def protect():
-    if request.path.startswith('/static/') or request.path in ('/','/health'): return
+    if request.path.startswith('/static/') or request.path in ('/','/health','/sw.js','/install'): return
     check(request.host.split(':')[0] in os.getenv('ATLAS_HOSTS','127.0.0.1,localhost').split(',')+[os.getenv('RAILWAY_PUBLIC_DOMAIN','')],'站点地址无效')
     if CLOUD and not os.getenv('RAILWAY_VOLUME_MOUNT_PATH'):
         abort(503,description='正在配置持久存储，暂不接受注册和上传。')
@@ -352,7 +352,13 @@ def headers(r):
     return r
 @app.get('/health')
 def health():
-    return jsonify(ok=True,ocr=bool(shutil.which("tesseract")),dbCopy=bool(backups.copies()) if persistent else False,storage=bool(not CLOUD or os.getenv('RAILWAY_VOLUME_MOUNT_PATH')),bucket=bool(os.getenv('BUCKET')))
+    return jsonify(ok=True,push=bool(app.config.get('PUSH_PUBLIC')),ocr=bool(shutil.which("tesseract")),dbCopy=bool(backups.copies()) if persistent else False,storage=bool(not CLOUD or os.getenv('RAILWAY_VOLUME_MOUNT_PATH')),bucket=bool(os.getenv('BUCKET')))
+@app.get('/sw.js')
+def app_worker():
+    return send_file(BASE/'static'/'sw.js',mimetype='application/javascript',max_age=0)
+@app.get('/install')
+def install_app():
+    return (BASE/'static'/'install.html').read_text().replace('__RELEASE__',release())
 @app.get('/')
 def home():
     version=release()
@@ -1117,6 +1123,8 @@ points.install(app,globals())
 members.install(app,db,sql,one,rows,check,done,field,number)
 from support import install
 install(app,globals())
+import push
+push.install(app,globals())
 import codes
 codes.install(app, db, sql, one, done, field, check)
 

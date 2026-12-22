@@ -72,3 +72,80 @@ def install(app, db, sql, one, done, field, check):
             conn.rollback()
             raise
         return done()
+    # Administrative recovery: pending password hashes expire after seven days.
+    with app.app_context():
+        db().executescript('''
+        CREATE TABLE IF NOT EXISTS manual_recovery_requests (
+          id TEXT PRIMARY KEY, uid INTEGER NOT NULL, reason TEXT NOT NULL,
+          pending_password TEXT NOT NULL, old_password TEXT NOT NULL, created INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS manual_recovery_uid ON manual_recovery_requests(uid);
+        CREATE TABLE IF NOT EXISTS manual_recovery_audit (
+          id TEXT NOT NULL, uid INTEGER NOT NULL, actor INTEGER NOT NULL,
+          decision TEXT NOT NULL, created INTEGER NOT NULL
+        );
+        ''')
+        db().commit()
+    @app.post('/api/manual-recovery-request')
+    def manual_recovery_request():
+        student = field('student', 32).upper()
+        reason = field('reason', 500)
+        password = request.form.get('password', '')
+        check(re.fullmatch(r'[A-Z0-9_-]{4,32}', student), '学号格式不正确', 400)
+        check(2 <= len(reason) <= 500, '请填写申请理由', 400)
+        check(8 <= len(password) <= 128 and password.strip(), '密码长度应为 8 至 128 位', 400)
+        permit('manual-request', student)
+        pending = generate_password_hash(password)
+        ticket = secrets.token_hex(8).upper()
+        conn = db()
+        conn.execute('BEGIN IMMEDIATE')
+        try:
+            now = int(time.time())
+            conn.execute('DELETE FROM manual_recovery_requests WHERE created<?', (now-7*86400,))
+            user = conn.execute('SELECT id,password FROM users WHERE student=?', (student,)).fetchone()
+            if user:
+                conn.execute('INSERT INTO manual_recovery_requests VALUES(?,?,?,?,?,?)', (ticket, user['id'], reason, pending, user['password'], now))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        return jsonify(ok=True, reference=ticket)
+    @app.get('/api/manual-recovery-requests')
+    def manual_recovery_requests():
+        check(g.admin)
+        conn = db()
+        conn.execute('DELETE FROM manual_recovery_requests WHERE created<?', (int(time.time())-7*86400,))
+        conn.commit()
+        entries = conn.execute('SELECT r.id,r.reason,r.created,u.student,u.admin FROM manual_recovery_requests r JOIN users u ON u.id=r.uid ORDER BY r.created DESC LIMIT 200').fetchall()
+        return jsonify(ok=True, requests=[dict(row) for row in entries])
+    @app.post('/api/manual-recovery-review')
+    def manual_recovery_review():
+        check(g.admin)
+        ticket = field('id', 16).upper()
+        decision = field('decision', 10)
+        check(re.fullmatch(r'[0-9A-F]{16}', ticket) and decision in ('approve', 'reject'), '申请无效', 400)
+        if decision == 'approve':
+            check(request.form.get('verified') == 'yes', '请先核验申请人身份', 400)
+        permit('manual-review', str(g.uid))
+        reviewer = one('SELECT password FROM users WHERE id=?', g.uid)
+        check(reviewer and check_password_hash(reviewer['password'], request.form.get('password', '')), '开发者密码不正确', 400)
+        conn = db()
+        conn.execute('BEGIN IMMEDIATE')
+        try:
+            now = int(time.time())
+            row = conn.execute('SELECT r.*,u.password AS current_password FROM manual_recovery_requests r JOIN users u ON u.id=r.uid WHERE r.id=? AND r.created>=?', (ticket, now-7*86400)).fetchone()
+            check(row, '申请不存在或已过期', 409)
+            if decision == 'approve':
+                check(row['old_password'] == row['current_password'], '账号密码已更改，请重新申请', 409)
+                conn.execute('UPDATE users SET password=? WHERE id=?', (row['pending_password'], row['uid']))
+                conn.execute('DELETE FROM sessions WHERE uid=?', (row['uid'],))
+                conn.execute('DELETE FROM recovery_codes WHERE uid=?', (row['uid'],))
+                conn.execute('DELETE FROM manual_recovery_requests WHERE uid=?', (row['uid'],))
+            else:
+                conn.execute('DELETE FROM manual_recovery_requests WHERE id=?', (ticket,))
+            conn.execute('INSERT INTO manual_recovery_audit VALUES(?,?,?,?,?)', (ticket, row['uid'], g.uid, decision, now))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        return done()

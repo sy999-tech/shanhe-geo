@@ -136,10 +136,10 @@ def protect():
     g.guest=not g.user and request.cookies.get('atlas_guest')=='1'
     if g.guest:
         readable=request.method=='GET' and (request.path in ['/api/state','/api/sync'] or re.fullmatch(r'/api/(item|post)/[0-9]+',request.path))
-        entry=request.method=='POST' and request.path in ['/api/guest','/api/login','/api/register','/api/logout','/api/recovery-request','/api/recovery-reset']
+        entry=request.method=='POST' and request.path in ['/api/guest','/api/login','/api/register','/api/logout','/api/recovery-request','/api/recovery-reset','/api/manual-recovery-request']
         check(readable or entry,'游客只能浏览，请先登录',403)
         g.user={'id':None,'alias':'游客','admin':0,'guest':True}
-    if request.path not in ['/api/sync','/api/state','/api/register','/api/login','/api/guest','/api/seed','/api/recovery-request','/api/recovery-reset']:
+    if request.path not in ['/api/sync','/api/state','/api/register','/api/login','/api/guest','/api/seed','/api/recovery-request','/api/recovery-reset','/api/manual-recovery-request']:
         check(g.user,'请先登录',401)
     if g.user: g.uid,g.admin=g.user['id'],g.user['admin']
 

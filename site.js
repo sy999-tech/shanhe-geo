@@ -191,6 +191,10 @@ const boardHash='#announcements'
 function boardLink(label='站点公告'){
  return `<a class="board-jump" href="${boardHash}">${ic('broadcast',19)}<strong>${label}</strong>${ic('more',14)}</a>`
 }
+function announcementText(body){
+ const url='https://shanhe-geo-production.up.railway.app/install'
+ return richText(body).replace(url,'<a class="link" href="/install">下载安装指南 '+ic('arrow',15)+'</a>')
+}
 function board(){
  const news=S.announcements||[], admin=S.user.admin
  $('#view').innerHTML=`<section class="board-title band">
@@ -200,7 +204,7 @@ function board(){
  <section aria-label="公告列表">
  ${news.map((n,i)=>`<article class="dispatch">
  <div class="dispatch-meta">${!i?'<b>最新公告</b>':'<span>往期公告</span>'}<time>${day(n.created)}</time></div>
- <h2>${esc(n.title)}</h2>${n.body?`<p>${richText(n.body)}</p>`:''}
+ <h2>${esc(n.title)}</h2>${n.body?`<p>${announcementText(n.body)}</p>`:''}
  <div class="dispatch-foot"><small>${esc(S.settings.brand)}${S.settings.credit?' · '+esc(S.settings.credit):''}</small>
  ${admin?`<div class="flex">${btn('editNews',ic('edit',15)+'编辑',n.id,'link')}${btn('removeNews','撤下',n.id,'link')}</div>`:''}</div>
  </article>`).join('')||empty('暂时没有公告')}

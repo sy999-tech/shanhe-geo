@@ -251,6 +251,16 @@ def init():
                 sql("update settings set notice=?",caption if len(caption)<=200 else caption[:199]+'…')
             sql("update revisions set id=id+1")
         sql("insert into metadata values('receipt-notice-v1','1')")
+    if not one("select 1 from metadata where k='bulletin-app-release'"):
+        title='山河集 App 上线，积分可兑换资料'
+        body='⟦SH1⟧[[1,"安装 App"],[0,"\u3000https://shanhe-geo-production.up.railway.app/install\\n支持安卓、iPhone、Windows 和 Mac。建议安装后在「账号设置」开启系统通知。\\n\\n"],[3,"收款"],[0,"\u3000截图通过不代表已到账。请定期在「我的空间 → 收款核实」对照微信账单。未到账可私聊买家或发起补缴，已扣款请补交凭证，勿重复付款。\\n\\n"],[3,"积分"],[0,"\u3000每日签到、回答他人的互助问题各得 0.5 分，每题限一次。上传新资料得 2 分。"],[3,"每 100 积分可兑换 1 元资料"],[0,"，上传者每笔获 1 分。\\n\\n"],[1,"私聊"],[0,"\u3000点击昵称发私信，在「信息」查看回复，普通私信不弹窗。\\n\\n"],[1,"忘记密码"],[0,"\u3000登录页点「忘记密码」，用恢复码重置，或提交申请并联系开发者核验身份。\\n\\n"],[1,"正在更新"],[0,"\u3000资料分类、教材售卖、实习岗位。"]]'
+        changed=sql("update announcements set title=?,body=?,version=version+1,created=unixepoch() where id=1 and version=3 and title=?",
+                    title,body,'v1.2 · 版本已更新！欢迎使用！')
+        if changed.rowcount:
+            if one('select max(id) from announcements')[0]==1:
+                sql('update settings set notice=?',title)
+            sql('update revisions set id=id+1')
+        sql("insert into metadata values('bulletin-app-release','1')")
     sql("""create table if not exists receipts(id integer primary key autoincrement,uid integer not null,
             label text not null,digest text not null,png blob not null,listed integer default 1,unique(uid,digest))""")
     for x in rows("select id,owner,qr from items where owner>0 and length(qr)=48 and status!='deleted'"):

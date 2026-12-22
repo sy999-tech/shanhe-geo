@@ -61,18 +61,23 @@ async function load(){
  shell()
 }
 const notes=[['冰川河谷','冰川沿山谷运动时，侵蚀谷底和谷壁，留下宽底陡壁的 U 形谷。'],['辫状河流','泥沙在河道中不断堆积，水流遇到沙洲分开又汇合，从高处看就像一条条发辫。'],['山地垂直带谱','从山脚到山顶，气温和水分条件随海拔变化，森林、草甸和冰雪依次出现。']]
+const internalNote='本站暂仅供北京师范大学学生使用。请尊重知识产权，资料仅供校内学习阅读，严禁外传！'
+function rightsReminder(){
+ if(!S?.user||S.muted||modal.open)return
+ dialog('校内使用与知识产权保护',`<div class="rights"><div class="stamp">${ic('shield',34)}</div><h3>本站暂仅供北京师范大学学生使用</h3><p>请尊重作者和授课教师的知识产权。资料仅供校内学习阅读，<strong>严禁外传！</strong></p><p>请勿转发文件或网盘链接、公开转载或转售。上传前请确认有权分享。如发现侵权，请通过客服反馈。</p><div class="flex between">${btn('mute','不再提醒','','link')}${btn('close','我已知悉','','primary')}</div></div>`)
+}
 function auth(){
  root.innerHTML=`<main class="gate ${reg?'signup':''}">
  <div class="mast">${logo()}<p>${esc(S.settings.subtitle)}</p></div>
  <section class="paper">
  <div class="tabs">${['登录','注册'].map((s,i)=>btn('auth',s,i,+reg===i?'active':'')).join('')}</div>
  <h1>${reg?'创建账号':'欢迎回来'}</h1>
- <p>${reg?'注册后就可以查阅、分享资料与发布需求。':'登录后即可查阅与分享地理资料。'}</p>
+ <div class="internal">${ic('shield',19)}<span>本站暂仅供北京师范大学学生使用。<br>请尊重知识产权，资料仅供校内学习阅读，<strong>严禁外传！</strong></span></div>
  <form data-form="${reg?'register':'login'}">
  ${reg?`<div class="duo">${fld('姓名','name','',40,true,'真实姓名')}${fld('昵称（选填）','alias','',24,false,'对外展示')}</div>`:''}
  <label>学号<span class="withicon">${ic('user')}<input name="student" autocomplete="username" required minlength="4" maxlength="32" placeholder="请输入学号"></span></label>
  <label>密码<span class="withicon">${ic('lock')}<input type="password" name="password" required minlength="8" maxlength="128" autocomplete="${reg?'new':'current'}-password" placeholder="${reg?'至少 8 位字符':'请输入密码'}">${btn('eye',ic('eye'),'','icon','显示密码')}</span></label>
- ${reg?'<label class="check"><input type="checkbox" required>我同意平台保存姓名和学号用于账号管理，其他用户只能看到昵称。</label>':'<label class="check"><input type="checkbox" name="remember">保持登录 14 天</label>'}
+ ${reg?'<label class="check"><input type="checkbox" name="internal" value="yes" required>我确认是北师大学生，承诺不外传资料，同意平台保存姓名和学号用于账号管理。普通成员的互动仅显示昵称。</label>':'<label class="check"><input type="checkbox" name="remember">保持登录 14 天</label>'}
  ${submit(reg?'注册并进入':'登录','arrow')}
  </form><div class="small center">${reg?'已有账号？':'还没有账号？'} ${btn('auth',reg?'返回登录':'立即注册',reg?0:1,'link')}</div>
  </section>
@@ -297,7 +302,7 @@ document.addEventListener('submit',async e=>{
  else if(a==='upload'||a==='edit'||a==='visibility')await detail(id||res.id)
  else if(a==='post')await post(res.id)
  else modal.close()
- if(a==='register'||a==='login')await bindOnline()
+ if(a==='register'||a==='login'){await bindOnline();rightsReminder();if(modal.open)return}
  toast(({login:'已登录',register:'注册成功',password:'密码已修改',upload:'资料已发布',visibility:'资料已发布',post:'需求已发布',folder:'目录已建立',comment:'已发送'})[a]||'已保存')
  }catch(err){toast(err.message)}finally{b.disabled=false}
 })
@@ -312,6 +317,7 @@ document.addEventListener('click',async e=>{
  case 'eye':{const input=b.previousElementSibling;input.type=input.type==='password'?'text':'password';b.innerHTML=ic(input.type==='text'?'hide':'eye');b.title=input.type==='text'?'隐藏密码':'显示密码';b.setAttribute('aria-label',b.title);break}
  case 'note':dialog('地貌手记',`<div class="terrain"></div><h2>${notes[scene][0]}</h2><p>${notes[scene][1]}</p>${btn('nextnote','下一篇 '+ic('arrow'),'','link')}`);break
  case 'nextnote':scene=(scene+1)%notes.length;$('.fieldnote button').innerHTML=ic('compass',25)+'<span>地貌手记</span><i></i>'+notes[scene][0]+ic('more',16);$('.fieldnote button').click();break
+ case 'mute':await api('mute-notice',{});S.muted=true;modal.close();toast('此账号已关闭登录提醒');break
  case 'close':modal.close();break
  case 'page':reset();page=v;await load();window.scrollTo(0,0);break
  case 'path':reset();path=v;if(path.startsWith('学科课程/')&&path.split('/').length>=4)group=path.split('/')[3];library();if(innerWidth<760)$('#results').scrollIntoView({block:'start'});break
@@ -333,7 +339,7 @@ document.addEventListener('click',async e=>{
  case 'logout':await api('logout',{});modal.close();await load();break
  case 'plan':dialog('培养方案','<p>目前已收录北京师范大学（珠海校区）2023 级本科生培养方案 · 地理科学（优师计划）。共 9 组课程，92 个课程与模块。其他年级、公费师范和非师范方向单独管理。</p><a class="link" href="https://geo.bnuzh.edu.cn/jyjx/bksjy/zyjsrcpy/index.htm" target="_blank" rel="noreferrer">查看地理系专业概览 ↗</a>'+btn('planList','查看或上传培养方案','','primary'));break
  case 'planList':modal.close();page='资料库';reset();path='教务资料/培养方案';shell();break
- case 'about':dialog('资料使用说明','<h3>分享前请核对</h3><p>只上传有权分享的内容，排除个人作业、成绩、私人联系方式和未授权教材。网盘分享请及时续期，收到报错后可在「我的上传」编辑链接。</p><h3>扫码与核实</h3><p>请先确认资料和收款人信息。上传者在微信核对到账后，进入「我的空间」的「收款核实」放行。遇到问题可在资料页留言，请勿公开支付截图或个人信息。</p><h3>账号信息</h3><p>本平台保存注册时填写的姓名和学号，公开互动仅显示昵称。请勿分享密码，谨慎打开外部链接或含宏文件。</p>');break
+ case 'about':dialog('资料使用说明','<p class="notice">'+internalNote+'</p><h3>分享前请核对</h3><p>只上传有权分享的内容，排除个人作业、成绩、私人联系方式和未授权教材。网盘分享请及时续期，收到报错后可在「我的上传」编辑链接。</p><h3>扫码与核实</h3><p>请先确认资料和收款人信息。上传者在微信核对到账后，进入「我的空间」的「收款核实」放行。遇到问题可在资料页留言，请勿公开支付截图或个人信息。</p><h3>账号信息</h3><p>本平台保存注册时填写的姓名和学号，公开互动仅显示昵称。请勿分享密码，谨慎打开外部链接或含宏文件。</p>');break
  case 'item':await detail(v);break
  case 'review':review();break
  case 'mark':await api('mark',{id:v});await load();if(modal.open){if($('.modalhead h2').textContent==='核对本地资料')review();else await detail(v)}break
@@ -375,7 +381,7 @@ async function bindOnline(){
    await api('claim',{key});await load();toast('开发者账号已绑定')
  }
 }
-load().then(bindOnline).catch(()=>{if(!S)root.textContent='站点正在连接中，请稍后刷新重试。'})
+load().then(bindOnline).then(rightsReminder).catch(()=>{if(!S)root.textContent='站点正在连接中，请稍后刷新重试。'})
 
 // Poll a lightweight database revision. Never replace an unfinished submission.
 const banner=$('#connection')
@@ -410,7 +416,7 @@ async function synchronize(){
   if(sameUser&&meta.revision===S.revision&&!pendingUpdate){statusLine('');return}
   if(!sameUser){
    modal.close();reg=false;page='资料库';reset();pendingUpdate=false
-   await load();statusLine('');return
+   await load();rightsReminder();statusLine('');return
   }
   if((modal.open&&!modal.dataset.target)||(page==='开发者'&&dirty())){
     pendingUpdate=true;statusLine('资料已有更新，完成当前操作后自动同步。');return

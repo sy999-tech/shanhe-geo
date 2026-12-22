@@ -162,6 +162,7 @@ def login():
     check(re.fullmatch(r'[A-Z0-9-]{4,32}',student),'学号需为 4 至 32 位字母或数字，可带短横线',400)
     check(8<=len(password)<=128 and password.strip(),'密码长度需为 8 至 128 位',400)
     if request.path.endswith('register'):
+        check(request.form.get('internal')=='yes','请先确认北师大学生身份及资料不外传承诺。如未看到选项，请刷新页面。',400)
         name=field('name',40)
         check(len(name)>=2 and any(c.isalpha() for c in name),'请填写完整姓名',400)
         alias=field('alias',24,False) or '山友'+secrets.token_hex(3)
@@ -220,7 +221,8 @@ def state():
     key=DATA/'绑定码'
     bindKey=key.read_text() if g.admin and not CLOUD and key.is_file() else None
     claimable=bool(CLOUD and not one('select 1 from users where admin=1'))
-    return jsonify(unread=unread,claimable=claimable,bindKey=bindKey,revision=rev,user=dict(g.user),settings=conf,folders=[r[0] for r in sql('select path from folders order by rowid')],items=items,posts=posts,orders=orders)
+    muted=bool(one('select k from metadata where k=?','notice-v1:'+str(g.uid)))
+    return jsonify(muted=muted,unread=unread,claimable=claimable,bindKey=bindKey,revision=rev,user=dict(g.user),settings=conf,folders=[r[0] for r in sql('select path from folders order by rowid')],items=items,posts=posts,orders=orders)
 def order_for(i):
     return one('select id,ref,status from orders where item=? and buyer=?',i,g.uid)
 def item(i):
@@ -602,6 +604,11 @@ def seed():
     i=sql("insert into items(title,folder,author,source,ext,size,blob,teacher) values(?,?,?,?,?,?,?,?)",t,f,field('author',80),source,ext,size,blob,field('teacher',70,False)).lastrowid
     return done(id=i)
 
+@app.post('/api/mute-notice')
+def mute_notice():
+    sql("insert or replace into metadata values(?,'yes')",'notice-v1:'+str(g.uid))
+    sql("update revisions set id=id+1")
+    return done()
 @app.get('/api/contact')
 def contact():
     x=one("select v from metadata where k='contact'")

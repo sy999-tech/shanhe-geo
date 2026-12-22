@@ -258,3 +258,13 @@ footer button+button{margin-left:10px}
 @media(max-width:650px){#folderPicker{grid-template-columns:1fr 1fr}#folderPicker label{min-width:0}}
 
 @media(max-width:540px){#folderPicker{grid-template-columns:1fr}#folderPicker label{display:grid;grid-template-columns:62px minmax(0,1fr);align-items:center}#folderPicker select{width:100%}#folderPicker select:last-child{grid-column:2!important}}
+
+.internal{display:flex;align-items:flex-start;gap:9px;padding:12px 13px;border-radius:8px;background:var(--tint);color:var(--green);font-size:var(--small);margin:14px 0 20px;line-height:1.65}
+.internal svg{margin-top:2px}
+.internal strong,.rights strong{color:#983c21}
+.rights{display:grid;gap:16px}
+.rights .stamp{color:var(--green)}
+.rights .flex{border-top:1px solid var(--line);padding-top:18px}
+@media(max-width:760px){.mast{margin-bottom:clamp(95px,15svh,180px)}.signup .mast{margin-bottom:48px}.internal{margin:10px 0 16px}}
+
+.internal strong,.rights strong{white-space:nowrap}

@@ -60,7 +60,7 @@ async function load(){
  if(req!==epoch)return
  S=next;document.title=S.settings.brand+' · 地理资料库';document.body.dataset.theme=S.settings.theme
  if(!S.user){modal.close();page='资料库';reset();auth();showRecoveryLink();return}
- shell();showRecoveryLink()
+ shell();showRecoveryLink();checkPaymentAlerts()
 }
 let popupTimer, popupVisible=null, popupMemory={};
 function schedulePopup(){
@@ -87,10 +87,95 @@ modal.addEventListener('close',()=>{
 
 const notes=[['冰川河谷','冰川沿山谷运动时，侵蚀谷底和谷壁，留下宽底陡壁的 U 形谷。'],['辫状河流','泥沙在河道中不断堆积，水流遇到沙洲分开又汇合，从高处看就像一条条发辫。'],['山地垂直带谱','从山脚到山顶，气温和水分条件随海拔变化，森林、草甸和冰雪依次出现。']]
 const internalNote='本站暂仅供北京师范大学学生使用。请尊重知识产权，资料仅供校内学习阅读，严禁外传！'
+function notifyKey(){
+ return 'shanhe-pay-notify-'+S.user.id
+}
+function optedIn(){
+ if(!S?.user||S.user.guest)return false
+ try{return localStorage.getItem(notifyKey())==='on'}catch{return false}
+}
+function reminderControl(){
+ if(!S.user||S.user.guest)return ''
+ const supported=window.isSecureContext&&'Notification' in window&&typeof Notification.requestPermission==='function'
+ const enabled=optedIn()
+ const blocked=supported&&Notification.permission==='denied'
+ const help=!supported?'当前浏览器不支持系统通知，请在「我的空间 → 收款核实」查看。':blocked?'浏览器已阻止通知。可在网站权限中重新允许。':'买家标记付款时提醒你核实微信账单。请保持网页打开，关闭后无法接收。'
+ return `<div class="pay-reminder"><b>收款核实提醒</b><small>${help}</small>
+ ${enabled||supported&&!blocked?btn('payAlerts',enabled?'关闭本机通知':'同意接收通知',enabled?'off':'on','light'):''}</div>`
+}
+async function setPayAlerts(mode){
+ const key=notifyKey()
+ if(mode==='on'){
+  const result=await Notification.requestPermission()
+  if(!S?.user||notifyKey()!==key)return
+  if(result!=='granted'){toast('未开启通知，可在我的空间查看待核实订单。');return}
+  localStorage.setItem(key,'on')
+  toast('已开启本机收款核实提醒')
+  checkPaymentAlerts()
+ }else{
+  localStorage.removeItem(key)
+  toast('已关闭本机收款核实提醒')
+ }
+ for(const panel of document.querySelectorAll('.pay-reminder'))panel.outerHTML=reminderControl()
+}
+function goToReceipts(){
+ if(!S?.user||S.user.guest)return
+ if(modal.open||dirty()){toast('请先完成当前操作，再进入我的空间核实收款。');return}
+ navigate('我的空间');tab='收款核实'
+ load().catch(err=>toast(err.message))
+}
+let checkingAlerts=false
+async function checkPaymentAlerts(){
+ if(checkingAlerts||!optedIn()||!('Notification' in window)||Notification.permission!=='granted')return
+ checkingAlerts=true
+ const key=notifyKey()
+ try{
+  const r=await fetch('/api/payment-alerts',{cache:'no-store',signal:AbortSignal.timeout(10000)})
+  if(!r.ok)return
+  const {uid,pending}=await r.json()
+  if(!optedIn()||uid!==S.user.id||key!==notifyKey())return
+  const seen=JSON.parse(localStorage.getItem(key+'-seen')||'[]')
+  const changed=pending.some(id=>!seen.includes(id))
+  if(changed){
+   const title='山河集 · 收款待核实'
+   const options={body:'买家已标记付款。请核对微信账单后再开放资料。',tag:key,icon:'/static/mark.svg'}
+   try{
+    const notice=new Notification(title,options)
+    notice.onclick=()=>{window.focus();notice.close();goToReceipts()}
+   }catch{
+    if(!('serviceWorker' in navigator))throw Error()
+    const registration=await navigator.serviceWorker.register('/static/pay-reminder.js')
+    if(!registration.active)return
+    if(!optedIn()||key!==notifyKey())return
+    await registration.showNotification(title,options)
+   }
+  }
+  localStorage.setItem(key+'-seen',JSON.stringify(pending))
+ }catch{}finally{checkingAlerts=false}
+}
+setInterval(checkPaymentAlerts,15000)
+window.addEventListener('focus',checkPaymentAlerts)
+if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{
+ if(e.data==='payment-alert')goToReceipts()
+})
+
 function rightsReminder(){
  if(!S?.user||modal.open)return
- if(S.muted){openFeedbackLink();return}
- dialog('校内使用与知识产权保护',`<div class="rights"><div class="stamp">${ic('shield',34)}</div><h3>本站暂仅供北京师范大学学生使用</h3><p>请尊重作者和授课教师的知识产权。资料仅供校内学习阅读，<strong>严禁外传！</strong></p><p>请勿转发文件或网盘链接、公开转载或转售。</p><p class="legal">一经发现资料外传，我们将直接联系授课教师和资料上传者，并启动法律程序。</p><div class="flex between">${S.user.guest?'':btn('mute','不再提醒','','link')}${btn('close','我已知悉','','primary')}</div></div>`)
+ if(S.muted){
+  openFeedbackLink()
+  if(!modal.open&&!S.user.guest){
+   try{
+    const offered=notifyKey()+'-offered'
+    if(!optedIn()&&!localStorage.getItem(offered)){
+     localStorage.setItem(offered,'1')
+     dialog('收款提醒',reminderControl()+btn('close','继续浏览','','primary'))
+    }
+   }catch{}
+  }
+  return
+ }
+ if(!S.user.guest)try{localStorage.setItem(notifyKey()+'-offered','1')}catch{}
+ dialog('校内使用与知识产权保护',`<div class="rights"><div class="stamp">${ic('shield',34)}</div><h3>本站暂仅供北京师范大学学生使用</h3><p>请尊重作者和授课教师的知识产权。资料仅供校内学习阅读，<strong>严禁外传！</strong></p><p>请勿转发文件或网盘链接、公开转载或转售。</p><p class="legal">一经发现资料外传，我们将直接联系授课教师和资料上传者，并启动法律程序。</p>${reminderControl()}<div class="flex between">${S.user.guest?'':btn('mute','不再提醒','','link')}${btn('close','我已知悉','','primary')}</div></div>`)
 }
 function auth(){
  root.innerHTML=`<main class="gate ${reg?'signup':''}">
@@ -111,7 +196,8 @@ function auth(){
  <div class="fieldnote">${btn('note',ic('compass',25)+'<span>地貌手记</span><i></i>'+notes[scene][0]+ic('more',16))}</div></main>`
 }
 const it=i=>S.items.find(x=>x.id==i)
-const pending=()=>S.items.filter(x=>x.mine&&x.reason).length+(S.unread||0)+S.orders.filter(o=>o.seller&&!o.deleted&&o.status==='paid').length
+const pendingReceipts=()=>S.orders.filter(o=>o.seller&&!o.deleted&&o.status==='paid').length
+const pending=()=>S.items.filter(x=>x.mine&&x.reason).length+(S.unread||0)+pendingReceipts()
 function signature(){
  return S.settings.credit?'<small class="signature">2023级地理科学'+esc(S.settings.credit)+'</small>':''
 }
@@ -138,6 +224,7 @@ function board(){
  </article>`).join('')||empty('暂时没有公告')}
  </section>
  <section class="board-guide"><h2>常用入口</h2>
+ ${S.user.guest?'':btn('goReceipts',ic('shield')+'收款核实'+ic('more',16),'','board-tool')}
  <a class="board-tool" href="#feedback" data-act="feedback">${ic('chat',19)}问题反馈${ic('arrow',16)}</a>
  ${btn('about',ic('shield')+'资料使用说明'+ic('more',16),'','board-tool')}
  ${btn('recoveryGuide',ic('lock')+'如何找回密码'+ic('more',16),'','board-tool')}
@@ -209,7 +296,7 @@ function library(){
  const mine=['我的收藏','我的上传','我的订单','收款核实','我的需求']
  $('#view').innerHTML=band(home?'地理资料库':S.user.alias,home?S.settings.subtitle:`${S.user.admin?'开发者':'成员'} · ${S.items.filter(x=>x.mine).length} 份上传，${S.items.filter(x=>x.marked).length} 份收藏`,home?search()+homeTip():btn('account',ic('user')+'账号设置','','light'))+
  `<div class="layout"><aside><h3>${home?'资料目录':'我的空间'}</h3>
- ${home?[['','全部资料','grid'],...roots.map((s,i)=>[s,s,['book','map','files'][i]])].map(([v,n,icon])=>btn('path',ic(icon)+n+'<small>'+S.items.filter(x=>under(x.folder,v)&&x.status!=='hidden').length+'</small>',v,(!v&&!path||v&&under(path,v))?'active':'')).join(''):mine.map((n,i)=>btn('tab',ic(['mark','upload','files','shield','chat'][i])+n+(i===3&&pending()?' ('+pending()+')':''),n,n===tab?'active':'')).join('')}
+ ${home?[['','全部资料','grid'],...roots.map((s,i)=>[s,s,['book','map','files'][i]])].map(([v,n,icon])=>btn('path',ic(icon)+n+'<small>'+S.items.filter(x=>under(x.folder,v)&&x.status!=='hidden').length+'</small>',v,(!v&&!path||v&&under(path,v))?'active':'')).join(''):mine.map((n,i)=>btn('tab',ic(['mark','upload','files','shield','chat'][i])+n+(i===3&&pendingReceipts()?' ('+pendingReceipts()+')':''),n,n===tab?'active':'')).join('')}
  ${home?`<div class="sidebottom">${btn('plan',ic('compass')+'培养方案'+ic('more',14))}${btn('about',ic('shield')+'分享须知'+ic('more',14))}</div>`:''}</aside>
  <section class="results" id="results"></section></div>`
  renderList()
@@ -357,7 +444,7 @@ function developer(){
 }
 function review(){dialog('核对本地资料',`<p class="hint">尚未对其他账号开放。请核对文件内容和分享权限。</p>${S.items.filter(x=>x.status==='private').map(row).join('')||empty('没有待核对资料。')}`)}
 function account(){
- dialog('账号设置',`<h2>${esc(S.user.alias)}</h2><p>${S.user.admin?'开发者 · 可修改站点与管理资料':'普通成员 · 仅昵称对其他用户可见'}</p><form data-form="password">${fld('原密码','old','',128,true,'','password')}${fld('新密码','password','',128,true,'至少 8 位字符','password')}${submit('修改密码')}</form><p class="hint">修改密码后原恢复码失效，请重新生成并保存。</p><button type="button" class="link" data-recovery="bind">生成恢复码</button><hr>${S.claimable?btn('claim','绑定线上开发者','','link'):''}${btn('support','客服与问题反馈','','link')}${btn('donate','打赏开发者','','link')}${btn('receiptBook','我的收款码','','light')}${btn('logout',ic('exit')+'退出登录','','link')}`)
+ dialog('账号设置',`<h2>${esc(S.user.alias)}</h2>${reminderControl()}<p>${S.user.admin?'开发者 · 可修改站点与管理资料':'普通成员 · 仅昵称对其他用户可见'}</p><form data-form="password">${fld('原密码','old','',128,true,'','password')}${fld('新密码','password','',128,true,'至少 8 位字符','password')}${submit('修改密码')}</form><p class="hint">修改密码后原恢复码失效，请重新生成并保存。</p><button type="button" class="link" data-recovery="bind">生成恢复码</button><hr>${S.claimable?btn('claim','绑定线上开发者','','link'):''}${btn('support','客服与问题反馈','','link')}${btn('donate','打赏开发者','','link')}${btn('receiptBook','我的收款码','','light')}${btn('logout',ic('exit')+'退出登录','','link')}`)
 }
 function newReceipt(){
  return `<label>微信收款码图片 · 限 5 MB<input type="file" required name="qr" accept="image/png,image/jpeg,image/webp"></label>
@@ -425,6 +512,7 @@ function payments(x={}){
  return `<section class="sale">
  <div class="flex between"><h3>分享方式</h3><div class="radios"><label><input type="radio" name="charge" ${paid?'':'checked'} value="free">免费共享</label><label><input name="charge" type="radio" ${paid?'checked':''} value="paid">收费资料</label></div></div>
  <fieldset id="paybox" ${paid?'':'hidden disabled'}>
+ <small>收费资料需要手动开放。核对微信账单后，请在「我的空间 → 收款核实」确认到账。</small>
  <label>价格（元）<input type="number" name="price" min="0.10" max="200" step="0.01" required placeholder="0.10 至 200.00" value="${paid?(x.price/100).toFixed(2):''}"></label>
  <label>微信收款码<select name="qrChoice">${options.map(r=>`<option value="${esc(r.value)}" data-image="${esc(r.url||'')}">${esc(r.label)}</option>`).join('')}</select></label>
  <div id="qrSample" class="receipt-row" ${first.url?'':'hidden'}><img ${first.url&&paid?'src="'+esc(first.url)+'"':''} alt="所选收款码"><small>请确认收款人。买家标记付款后，到「我的空间 → 收款核实」核对到账。</small></div>
@@ -616,6 +704,8 @@ document.addEventListener('click',async e=>{
  case 'refresh':await load();break
  case 'upload':S=await api('state');write();break
  case 'edit':S=await api('state');write(it(v),await api('item/'+v));break
+ case 'payAlerts':await setPayAlerts(v);break
+ case 'goReceipts':goToReceipts();break
  case 'account':account();break
  case 'contact':await showContact();break
  case 'feedback':

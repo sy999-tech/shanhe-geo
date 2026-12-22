@@ -46,7 +46,7 @@ def revision():
 BACKEND=hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 def release():
     version=hashlib.sha256(BACKEND.encode())
-    for name in ('preview_pdf.py','index.html','static/site.css','static/site.js','static/support.js','static/recovery-ui.js','static/mark.svg','static/atlas.png'):
+    for name in ('preview_pdf.py','index.html','static/site.css','static/site.js','static/pay-reminder.js','static/support.js','static/recovery-ui.js','static/mark.svg','static/atlas.png'):
         stat=(BASE/name).stat()
         version.update(f'{stat.st_size}-{stat.st_mtime_ns}'.encode())
     return version.hexdigest()[:20]
@@ -191,6 +191,20 @@ def init():
             title,_,body=initial.partition(chr(10))
             sql('insert into announcements(title,body) values(?,?)',title[:100],body if len(title)<=100 else initial)
         sql("insert into metadata values('notice-archive','1')")
+    # Amend the original site bulletin once. Later developer edits take precedence.
+    if not one("select 1 from metadata where k='receipt-notice-v1'"):
+        first=one("select id,title,body from announcements where id=1")
+        if first and first['title']=='v1.2 · 版本已更新！欢迎使用！':
+            reminder=('上传者请注意：发布收费资料后，买家标记付款时，请先核对微信账单，再到「我的空间 → 收款核实」点击「确认到账」，手动开放资料。'
+                      '\n登录时可自愿开启收款提醒，也可在账号设置中开关。接收提醒需保持网页打开。'
+                      '\n微信网页扫码支付问题正在解决中。')
+            body=reminder+'\n\n'+first['body'].strip()
+            sql("update announcements set body=?,version=version+1 where id=1",body)
+            if one('select max(id) from announcements')[0]==1:
+                caption=first['title']+'\n'+body
+                sql("update settings set notice=?",caption if len(caption)<=200 else caption[:199]+'…')
+            sql("update revisions set id=id+1")
+        sql("insert into metadata values('receipt-notice-v1','1')")
     sql("""create table if not exists receipts(id integer primary key autoincrement,uid integer not null,
             label text not null,digest text not null,png blob not null,listed integer default 1,unique(uid,digest))""")
     for x in rows("select id,owner,qr from items where owner>0 and length(qr)=48 and status!='deleted'"):
@@ -276,6 +290,13 @@ def home():
 def sync():
     return jsonify(revision=revision(),release=release(),account=g.uid if g.user and not g.guest else 0)
 
+
+@app.get('/api/payment-alerts')
+def payment_alerts():
+    # Report only the signed-in seller's pending order ids.
+    result=sql("""select o.id from orders o join items i on i.id=o.item
+        where i.owner=? and i.status!='deleted' and o.status='paid' order by o.id""",g.uid)
+    return jsonify(uid=g.uid,pending=[r[0] for r in result])
 
 @app.post('/api/guest')
 def guest_login():

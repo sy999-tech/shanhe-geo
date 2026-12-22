@@ -492,9 +492,10 @@ dialog:has(#resourceForm){width:min(710px,94vw)}
 .public-work svg:last-child{margin-left:auto}
 .face{display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:50%;background:var(--tint);color:var(--green);font-weight:600}
 .person .face{width:55px;height:55px;font-size:21px}
-.mail-entry{white-space:nowrap;position:relative;gap:6px;color:var(--green);font-weight:600}
+.mail-entry{position:relative;display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:50%;background:var(--tint);color:var(--green)}
+.mail-entry:hover{box-shadow:inset 0 0 0 1px var(--green)}
 .mail-count{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border-radius:12px;background:#ad302b;color:white;font-size:13px}
-.actions .mail-count{position:absolute;top:-11px;right:-14px}
+.actions .mail-count{position:absolute;top:-4px;right:-5px;height:18px;min-width:18px;padding:0 4px;font:700 11px/1 system-ui;background:#cd3830;box-shadow:0 0 0 2px var(--paper)}
 .mail-layout{display:grid;grid-template-columns: minmax(240px,29%) minmax(0,1fr);height:clamp(490px,calc(100dvh - 212px),900px);overflow:hidden;background:white;border:1px solid var(--line);border-radius:15px}
 .mail-side,.chat-view{display:flex;flex-direction:column;min-height:0;min-width:0}
 .mail-side{border-right:1px solid var(--line)}
@@ -564,9 +565,7 @@ dialog:has(#resourceForm){width:min(710px,94vw)}
  .repay-page{margin-top:12px}
  .repay-grid section{padding:18px}
  .actions{gap:17px}
- .actions .mail-entry{font-size:14px}
- .actions .mail-entry svg{display:none}
- .actions .mail-count{top:-13px;right:-12px}
+ .actions .mail-entry{width:36px;height:36px}
 }
 @media(max-width:375px){.actions .primary svg{display:none}.actions{gap:12px}.actions .primary{padding-inline:7px}.top .logo strong{font-size:20px}}
 

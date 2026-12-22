@@ -245,7 +245,7 @@ function shell(){
  const admin=S.user.admin
  const names=['资料库','公告栏','互助社区',...(S.user.guest?[]:['二手书','我的空间']),...(admin?['开发者']:[])]
  root.innerHTML=`<header><div class="wrap top">${logo()}<nav>${names.map(n=>btn('page',n+(n==='我的空间'&&pending()?' · '+pending():''),n,n===page?'active':'')).join('')}</nav>
- <div class="actions">${S.user.guest?'':btn('inbox',ic('chat',18)+'信息'+badge(S.mail.unread),'','mail-entry')}${S.user.guest?'':btn('upload',ic('upload',17)+'上传资料','','primary')}${S.user.guest?btn('logout','退出游客','','link'):btn('account',esc([...S.user.alias][0]),'','avatar','账号与退出')}</div></div></header>${dueBanner()}
+ <div class="actions">${S.user.guest?'':btn('inbox',ic('chat',24)+badge(S.mail.unread),'','mail-entry',inboxLabel(S.mail.unread))}${S.user.guest?'':btn('upload',ic('upload',17)+'上传资料','','primary')}${S.user.guest?btn('logout','退出游客','','link'):btn('account',esc([...S.user.alias][0]),'','avatar','账号与退出')}</div></div></header>${dueBanner()}
  <main class="wrap main">${page==='资料库'&&S.settings.notice?`<section class="bulletin">${boardLink()}<p>${esc(S.settings.notice.split('\n')[0])}</p><a class="link" href="#feedback" data-act="feedback">问题反馈 ${ic('arrow',15)}</a></section>`:''}<div id="view"></div></main>
  <footer class="wrap">${installLink()}${ic('mountain')}${esc(S.settings.brand)} · ${esc(S.settings.subtitle)}${btn('contact','开发者信息','','link')}${btn('support','客服与反馈','','link')}${btn('donate','打赏开发者','','link')}${btn('about','资料使用说明','','link')}</footer>`
  if(page==='资料库'||page==='我的空间')library()

@@ -108,9 +108,17 @@ async function olderLetters(before){
  log.insertAdjacentHTML('afterbegin',olderButton(data)+data.messages.map(bubble).join(''))
  log.scrollTop+=log.scrollHeight-h
 }
+function inboxLabel(count){
+ return count?'信息，'+count+' 条未读':'信息'
+}
 function updateUnread(mail){
  S.mail=mail
- document.querySelectorAll('.mail-entry .mail-count').forEach(el=>el.outerHTML=badge(mail.unread))
+ const entry=$('.mail-entry')
+ if(entry){
+  entry.title=inboxLabel(mail.unread)
+  entry.setAttribute('aria-label',entry.title)
+  entry.querySelector('.mail-count').outerHTML=badge(mail.unread)
+ }
 }
 async function refreshInbox(force=false){
  const run=++mailRun,id=peer

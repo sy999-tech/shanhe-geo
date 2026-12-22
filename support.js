@@ -29,8 +29,12 @@ function folderPicker(f,initial={}){
  if(!wrap)return
  const selected=(f||'').split('/')
  wrap.innerHTML=''
- let prefix=''
- for(let i=0;i<7;i++){
+ let prefix=roots.includes(selected[0])?selected[0]:''
+ for(const radio of document.querySelectorAll('#uploadRoots input')){
+  radio.checked=radio.value===prefix
+  radio.onchange=()=>folderPicker(radio.value,initial)
+ }
+ for(let i=1;prefix&&i<7;i++){
   const choices=children(prefix)
   if(!choices.length)break
   const sel=document.createElement('select')
@@ -50,8 +54,24 @@ function folderPicker(f,initial={}){
  }
  const complete=!!prefix&&S.folders.includes(prefix)&&!children(prefix).length
  $('#folderValue').value=complete?prefix:''
+ for(const id of ['nameFields','stageFields','resourceContent']){
+  const field=$('#'+id)
+  field.disabled=!complete
+  field.hidden=!complete
+ }
+ $('#chooseFirst').hidden=complete
+ $('.sample-name').hidden=!complete
+ const audience=$('#audienceField select')
+ const root=selected[0]
+ if(audience.dataset.root!==root){
+  audience.dataset.root=root
+  audience.innerHTML=opt(S.audiences[root]||[],initial.audience)
+ }
  schoolForm(prefix,initial)
  const isPlan=prefix.startsWith('教务资料/培养方案')||inSchool(prefix)
+ $('#academicRange').hidden=audience.disabled=isPlan
+ $('#planRange').hidden=!isPlan||inSchool(prefix)
+ $('#planRange').textContent='本科 · '+(selected[2]||'通用')
  $('#yrField').hidden=isPlan
  $('[name=cohort]').disabled=isPlan
  const zipGuide=$('#zipGuide')
@@ -70,12 +90,13 @@ function folderPicker(f,initial={}){
  if(!exam)$('[name=grade]').value=''
  const trail=$('#folderTrail')
  const custom=$('[name=custom]')
- const syncTrail=()=>{const names=prefix.split('/');if(!custom.disabled&&custom.value.trim())names[names.length-1]=custom.value.trim();trail.textContent=complete?names.join(' › '):'请逐级选择分类'}
+ const syncTrail=()=>{const names=prefix.split('/');if(!custom.disabled&&custom.value.trim())names[names.length-1]=custom.value.trim();trail.textContent=complete?names.join(' › '):prefix?'请继续选择具体分类':'请先选择栏目'}
  custom.oninput=syncTrail
  const other=complete&&prefix.endsWith('/其他资料')
  $('#customWrap').hidden=!other
  custom.disabled=!other
  syncTrail()
+ updateNameSample()
 }
 
 async function showContact(){

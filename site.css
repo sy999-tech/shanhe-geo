@@ -432,3 +432,39 @@ dialog:has(#directory){width:min(950px,95vw)}
  .people-stat:nth-child(even){border-left:0}
  .person-facts{font-size:var(--small);padding:10px}
 }
+dialog:has(#resourceForm){width:min(710px,94vw)}
+#resourceForm{gap:20px;min-width:0}
+#resourceForm>section{min-width:0;display:grid;gap:10px}
+.upload-step{display:flex;gap:9px;align-items:center}
+.upload-step span{font-size:var(--small);font-weight:650;letter-spacing:.03em;color:var(--green);background:var(--tint);padding:3px 8px;border-radius:6px}
+#resourceForm>section:has(>fieldset[disabled]) .upload-step{color:var(--dim)}
+#uploadRoots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+#uploadRoots label{position:relative;display:block}
+#uploadRoots span{display:flex;align-items:center;justify-content:center;gap:8px;font-size:var(--body);border:1px solid var(--line);border-radius:9px;background:white;min-height:45px}
+#uploadRoots input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+#uploadRoots input:checked+span,#uploadRoots input:hover+span{background:var(--tint);color:var(--green);border-color:var(--green)}
+#uploadRoots input:focus-visible+span{outline:3px solid #dea459}
+#resourceForm :is(input:not([type=radio],[type=checkbox],[type=file]),select){padding:9px 10px}
+#resourceForm #folderPicker:empty{display:none}
+#resourceForm #folderPicker{gap:9px 14px}
+#resourceForm #folderPicker select{font-size:14px}
+#resourceForm #folderTrail{color:var(--dim)}
+#resourceForm #zipGuide{margin:0;color:var(--green)}
+#resourceForm #nameFields{gap:9px}
+#resourceForm #schoolForm{padding-top:0}
+#resourceForm #schoolForm legend{display:none}
+.name-grid{display:grid;gap:12px;grid-template-columns:minmax(100px,.75fr) 2.1fr 1fr}
+#chooseFirst{font-size:var(--small);padding:12px;text-align:center;background:var(--bg);color:var(--dim);border-radius:8px}
+.sample-name{display:grid;gap:4px;padding:13px 17px;border-left:3px solid var(--green);background:var(--tint);border-radius:4px 10px 10px 4px}
+.sample-name b{font-size:16px;color:var(--green)}
+#resourceContent{border-top:1px solid var(--line);padding-top:18px}
+@media(max-width:600px){
+ #uploadRoots{gap:6px}
+ #uploadRoots span{font-size:var(--small);gap:4px}
+ #resourceForm .name-grid{grid-template-columns:minmax(90px,1fr) 1.35fr;gap:10px}
+ #resourceForm .name-grid label:nth-child(3){grid-column:1/-1}
+ #resourceForm #academicRange{grid-template-columns:1fr 1fr;gap:8px}
+ #resourceForm #folderPicker label{grid-template-columns:64px 1fr}
+ #resourceForm #folderPicker select{font-size:var(--small)}
+}
+@media(max-width:380px){#uploadRoots svg{display:none}}

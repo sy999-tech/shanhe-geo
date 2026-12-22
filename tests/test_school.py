@@ -30,7 +30,7 @@ for title,expected in samples:
     row=next(x for x in state()['items'] if x['title']==title)
     assert tuple(row[k] for k in app.SCHOOL_KEYS)==expected,row
 spec=dict(stage='初中',schoolYear='八年级',volume='下册',edition='湘教版')
-form=dict(title='教学',folder=books,cohort='2026级',rights='yes',link='https://example.org')
+form=dict(title='教学',folder=books,cohort='2026级',rights='yes',materialYear='2025',link='https://example.org')
 post('upload',400,**form,**dict(spec,volume='选择性必修1'))
 i=post('upload',**form,**spec)['id']
 def get():return next(x for x in state()['items'] if x['id']==i)

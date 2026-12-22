@@ -28,7 +28,7 @@ assert state()['revision']>before
 assert len([x for x in state()['folders'] if '新课程' in x])==5
 for kind in ['PPT','数据']:
     folder='学科课程/新增大类/新增类别/新课程/'+kind
-    base=dict(title='测试',folder=folder,rights='yes',cohort='2026级')
+    base=dict(title='测试',folder=folder,rights='yes',materialYear='2025',cohort='2026级')
     post('upload',400,file=(io.BytesIO(b'%PDF-'),'file.pdf'),**base)
     buf=io.BytesIO()
     with zipfile.ZipFile(buf,'w') as z:z.writestr('PPT.pdf' if kind=='PPT' else 'data.csv','fixture')
@@ -36,6 +36,6 @@ for kind in ['PPT','数据']:
     item=post('upload',file=(buf,'test.zip'),**base)['id']
     assert state()['items'][0]['cohort']=='2026级'
     post('edit',400,id=item,title='测试',folder=folder,cohort='2027级')
-post('upload',title='培养方案',folder='教务资料/培养方案/2026级/地理科学（公费师范）',rights='yes',link='https://example.org')
+post('upload',title='培养方案',folder='教务资料/培养方案/2026级/地理科学（公费师范）',rights='yes',materialYear='2025',link='https://example.org')
 assert state()['items'][0]['cohort']=='2026级'
 print('catalog tests passed')

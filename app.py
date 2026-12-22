@@ -1,5 +1,5 @@
 """山河集 · local-first geography library."""
-import members
+import members, continuity
 import os, sys, hashlib, sqlite3, json, re, time, secrets, shutil, zipfile, warnings
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -84,6 +84,8 @@ def infer_school(title):
 
 def init_school():
     columns={c[1] for c in sql('pragma table_info(items)')}
+    if 'materialYear' not in columns:sql("alter table items add column materialYear integer")
+    if 'audience' not in columns:sql("alter table items add column audience text not null default ''")
     for k in SCHOOL_KEYS:
         if k not in columns:sql(f"alter table items add column {k} text not null default ''")
     if not one("select 1 from metadata where k='school-v1'"):
@@ -102,6 +104,48 @@ def school_values(folder,title,old=None):
     for key,value in zip(SCHOOL_KEYS[1:],values[1:]):
         check(not value or value in SCHOOL[stage][key],'请核对地理教材的学段、年级、版本和册次',400)
     return values
+
+AUDIENCES={
+    '学科课程':['本科通用','大一','大二','大三','大四','研究生'],
+    '教学资源':['学段通用','初中','高中','本科','研究生'],
+    '教务资料':['学段通用','本科','研究生']
+}
+
+def year_limit():
+    return time.gmtime(time.time()+28800).tm_year+1
+
+def naming_fields(folder,original=None):
+    if original and 'materialYear' not in request.form:
+        year=original['materialYear']
+    else:
+        raw=field('materialYear',4,False)
+        year=int(raw) if re.fullmatch('[0-9]{4}',raw) else None
+        check((year and 1900<=year<=year_limit()) or
+              (not raw and original and original['materialYear'] is None),
+              f'请填写 1900 至 {year_limit()} 之间的四位年份',400)
+    audience=''
+    if folder not in SCHOOL_FOLDERS:
+        options=AUDIENCES[folder.split('/')[0]]
+        if folder.startswith('教务资料/培养方案/'):
+            audience='本科'
+        else:
+            fallback=original['audience'] if original and original['audience'] in options else options[0]
+            audience=request.form.get('audience',fallback).strip()
+            check(audience in options,'请重新选择适用学段',400)
+    return year,audience
+
+def display_title(item):
+    title=item['title']
+    year=item['materialYear']
+    if not year:return title
+    parts=item['folder'].split('/')
+    if parts[0]=='学科课程' and len(parts)>=4 and parts[-2] not in title:
+        title=parts[-2]+' '+title
+    if parts[0]=='教学资源' and item['folder'] in SCHOOL_FOLDERS:
+        labels=[item[k] for k in ('edition','schoolYear','volume') if item[k] and item[k] not in title]
+        if labels:title=' '.join(labels)+' '+title
+    teacher=item['teacher']
+    return ' · '.join(v for v in (str(year)+'年',title,teacher) if v)
 
 def init():
     db().executescript("""
@@ -222,6 +266,12 @@ def init():
 def prune_folders():
     sql("""delete from folders where (path in ('教学资源/教学设计','教学资源/PPT 课件') or path like '学科课程/拓展与补充/日语/%')
         and not exists(select 1 from items where folder=folders.path and status!='deleted')""")
+backups=continuity.Backups(DATA)
+persistent=bool(CLOUD and os.getenv('RAILWAY_VOLUME_MOUNT_PATH'))
+if persistent and not backups.source.exists() and backups.copies():
+    raise RuntimeError('Database is missing. Restore from a verified private snapshot before starting.')
+if persistent and backups.source.is_file() and not backups.copies():
+    backups.refresh()
 with app.app_context(): init()
 
 def check(ok,msg='没有权限',code=403):
@@ -273,6 +323,7 @@ def protect():
     if request.path not in ['/api/sync','/api/state','/api/register','/api/login','/api/guest','/api/recovery-request','/api/recovery-reset','/api/manual-recovery-request']:
         check(g.user,'请先登录',401)
     if g.user: g.uid,g.admin=g.user['id'],g.user['admin']
+    if persistent:backups.check_later()
 
 @app.after_request
 def headers(r):
@@ -283,7 +334,7 @@ def headers(r):
     return r
 @app.get('/health')
 def health():
-    return jsonify(ok=True,storage=bool(not CLOUD or os.getenv('RAILWAY_VOLUME_MOUNT_PATH')),bucket=bool(os.getenv('BUCKET')))
+    return jsonify(ok=True,dbCopy=bool(backups.copies()) if persistent else False,storage=bool(not CLOUD or os.getenv('RAILWAY_VOLUME_MOUNT_PATH')),bucket=bool(os.getenv('BUCKET')))
 @app.get('/')
 def home():
     version=release()
@@ -292,6 +343,17 @@ def home():
 def sync():
     return jsonify(revision=revision(),release=release(),account=g.uid if g.user and not g.guest else 0)
 
+
+@app.get('/api/continuity')
+@app.post('/api/continuity')
+def continuity_status():
+    check(g.admin)
+    if request.method=='POST':
+        check(field('action',10)=='snapshot','无效操作',400)
+        check(not CLOUD or persistent,'没有持久存储',503)
+        check(not backups.last or time.monotonic()-backups.last>60,'刚刚已完成备份，请稍后再试。',429)
+        check(backups.refresh(manual=True),backups.error or '已有备份在进行中，请稍后重试。',503)
+    return jsonify(**backups.status(),automatic=persistent,bucket=bool(os.getenv('BUCKET')))
 
 @app.get('/api/payment-alerts')
 def payment_alerts():
@@ -363,7 +425,7 @@ def state():
     credit=one("select v from metadata where k='library-credit'")
     conf['credit']=credit[0] if credit else ''
     if not g.user: return jsonify(settings=conf,user=None,revision=rev)
-    items=rows("""select i.id,i.title,i.folder,i.stage,i.schoolYear,i.edition,i.volume,i.cohort,i.teacher,i.ext,i.size,i.price,i.status,i.created,i.updated,i.owner,
+    items=rows("""select i.id,i.title,i.materialYear,i.audience,i.folder,i.stage,i.schoolYear,i.edition,i.volume,i.cohort,i.teacher,i.ext,i.size,i.price,i.status,i.created,i.updated,i.owner,
     coalesce(nullif(i.author,''),u.alias,'资料库') author,
     (i.source is not null or coalesce(u.admin,0)=1) libraryCredit,i.owner=? mine,m.item is not null marked,
     (select count(*) from comments where target='item' and tid=i.id) comments,
@@ -386,12 +448,16 @@ def state():
     claimable=bool(not g.guest and CLOUD and not one('select 1 from users where admin=1'))
     muted=bool(one('select k from metadata where k=?','notice-v2:'+str(g.uid)))
     for entry in items:
+        entry['displayTitle']=display_title(entry)
         if entry.pop('libraryCredit') and conf['credit']:
             entry['curator']=conf['credit']
             if entry['author'] in ('资料库整理','资料库'):
                 entry['author']=conf['credit']
+    titles={e['id']:e['displayTitle'] for e in items}
+    for order in orders:
+        if order['item'] in titles:order['title']=titles[order['item']]
     notices=rows('select id,title,body,created,version from announcements order by id desc')
-    return jsonify(school=SCHOOL,schoolFolders=SCHOOL_FOLDERS,receipts=pay_options(),announcements=notices,muted=muted,unread=unread,claimable=claimable,bindKey=bindKey,revision=rev,user=dict(g.user),settings=conf,folders=[r[0] for r in sql('select path from folders order by rowid')],items=items,posts=posts,orders=orders)
+    return jsonify(audiences=AUDIENCES,yearLimit=year_limit(),school=SCHOOL,schoolFolders=SCHOOL_FOLDERS,receipts=pay_options(),announcements=notices,muted=muted,unread=unread,claimable=claimable,bindKey=bindKey,revision=rev,user=dict(g.user),settings=conf,folders=[r[0] for r in sql('select path from folders order by rowid')],items=items,posts=posts,orders=orders)
 def order_for(i):
     if g.guest:return None
     return one('select id,ref,status from orders where item=? and buyer=?',i,g.uid)
@@ -416,7 +482,7 @@ def can_delete_item(x):
 def comments(t,i):
     return rows('select c.id,kind,body,created,u.alias author,c.owner=? mine from comments c join users u on c.owner=u.id where target=? and tid=? order by c.id desc',g.uid,t,i)
 def etag(x):
-    return hashlib.sha256(json.dumps([x[k] for k in ('title','folder','teacher','cohort','grade','bio','description','link','code','status','price','qr','owner',*SCHOOL_KEYS)]).encode()).hexdigest()
+    return hashlib.sha256(json.dumps([x[k] for k in ('title','folder','teacher','cohort','materialYear','audience','grade','bio','description','link','code','status','price','qr','owner',*SCHOOL_KEYS)]).encode()).hexdigest()
 @app.get('/api/item/<int:i>')
 def detail(i):
     x=item(i)
@@ -452,7 +518,7 @@ def file_path(x):
 def download(i):
     x=item(i)
     check(access(x) and not x['link'],'请先完成授权')
-    name=re.sub(r'[/\\:\x00-\x1f]','_',x['title'])
+    name=re.sub(r'[/\\:\x00-\x1f]','_',display_title(x)).encode()[:235].decode('utf-8','ignore')
     return serve_blob(x,'application/octet-stream',name+'.'+x['ext'].lower(),True)
 import base64, subprocess, tempfile
 from functools import lru_cache
@@ -696,7 +762,7 @@ def pricing_catalog():
     entries=[]
     for x in sql("select * from items where status='public' order by folder,title,id"):
         reason=bulk_block(x,pending)
-        entries.append(dict(id=x['id'],title=x['title'],folder=x['folder'],price=x['price'],
+        entries.append(dict(id=x['id'],title=display_title(x),folder=x['folder'],price=x['price'],
                             reason=reason,version=None if reason else etag(x)))
     return jsonify(items=entries,receipts=pay_options())
 
@@ -739,6 +805,7 @@ def upload():
     bio=field('bio',500,False)
     desc=field('description',1200,False)
     cents=price_cents()
+    naming=naming_fields(f)
     cohort=cohort_value(f)
     school=school_values(f,title)
     teacher=field('teacher',70,False)
@@ -758,7 +825,7 @@ def upload():
         elif cents:q=receipt_key()
         sql('insert or ignore into folders values(?)',f)
         i=sql('insert into items(owner,title,folder,bio,description,price,ext,size,blob,link,code,qr) values(?,?,?,?,?,?,?,?,?,?,?,?)',g.uid,title,f,bio,desc,cents,ext,size,blob,link,code,q).lastrowid
-        sql('update items set cohort=?,teacher=?,grade=?,stage=?,schoolYear=?,edition=?,volume=? where id=?',cohort,teacher,grade,*school,i)
+        sql('update items set cohort=?,teacher=?,grade=?,stage=?,schoolYear=?,edition=?,volume=?,materialYear=?,audience=? where id=?',cohort,teacher,grade,*school,*naming,i)
         return done(id=i)
     except Exception:
         for k in [blob]:
@@ -774,7 +841,7 @@ def edit():
     t=field('title',250)
     if 'teacher' in request.form:sql('update items set teacher=? where id=?',field('teacher',70,False),x['id'])
     dest=folder()
-    sql('update items set cohort=?,stage=?,schoolYear=?,edition=?,volume=? where id=?',cohort_value(dest,x['cohort']),*school_values(dest,t,x),x['id'])
+    sql('update items set cohort=?,stage=?,schoolYear=?,edition=?,volume=?,materialYear=?,audience=? where id=?',cohort_value(dest,x['cohort']),*school_values(dest,t,x),*naming_fields(dest,x),x['id'])
     check(not zip_only(dest) or x['ext'] in ('ZIP','网盘') or dest==x['folder'],'请先将课件或数据打包为 ZIP 后上传',400)
     if not dest.endswith('/期末资料'):sql("update items set grade='' where id=?",x['id'])
     elif 'grade' in request.form:sql('update items set grade=? where id=?',field('grade',50,False),x['id'])
@@ -878,7 +945,7 @@ def delete_item(i):
         check(request.form['original']==etag(x),'资料刚被修改，请重新打开详情核对后再删除。',409)
     # Preserve the unique source and row id to prevent re-import and id reuse.
     # Orders keep their references and amounts for reconciliation, never access.
-    sql("""update items set status='deleted',title='',folder='',stage='',schoolYear='',edition='',volume='',teacher='',grade='',author='',bio='',description='',
+    sql("""update items set status='deleted',title='',materialYear=null,audience='',folder='',stage='',schoolYear='',edition='',volume='',teacher='',grade='',author='',bio='',description='',
            ext='',size=0,price=0,blob=null,link=null,code=null,qr=null,updated=unixepoch()
            where id=?""",i)
     sql("delete from comments where target='item' and tid=?",i)

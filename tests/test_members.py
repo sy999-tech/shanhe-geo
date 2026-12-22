@@ -51,7 +51,7 @@ import io
 f=io.BytesIO()
 Image.new('RGB',(20,20),'blue').save(f,format='PNG')
 f.seek(0)
-i=post(normal,'upload',rights='yes',folder='教学资源/课程标准',link='https://example.org',title='资料',price='2.00',qr=(f,'qr.png'))['id']
+i=post(normal,'upload',rights='yes',materialYear='2025',folder='教学资源/课程标准',link='https://example.org',title='资料',price='2.00',qr=(f,'qr.png'))['id']
 assert post(admin,'members',filter='authors')['count']==1
 o=post(other,'order',id=i)
 post(other,'paid',id=o['id'],ref=o['ref'])

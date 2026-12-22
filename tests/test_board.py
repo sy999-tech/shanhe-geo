@@ -24,7 +24,7 @@ assert len(s['announcements'])==1
 initial=s['settings']['notice']
 assert all(x['curator']=='测试人' for x in s['items'])
 assert any(x['author']=='测试人' for x in s['items']) and any(x['author']=='教育部' for x in s['items'])
-post(b,'upload',title='普通成员',rights='yes',link='https://example.org',folder='教学资源/课程标准')
+post(b,'upload',title='普通成员',rights='yes',materialYear='2025',link='https://example.org',folder='教学资源/课程标准')
 x=get(a)['items'][0]
 assert 'curator' not in x and x['author']=='作者1'
 post(b,'announcement',403,action='add',title='示例')

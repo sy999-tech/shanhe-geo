@@ -28,7 +28,7 @@ with app.app.app_context():
     lib=app.sql("insert into items(title,folder,ext,source,link) values('库内',?,'网盘','import:test','https://example.org')",folder).lastrowid
     app.db().commit()
 def upload(c,f):
-    return post(c,'upload',title='测试文档',folder=folder,rights='yes',file=f)['id']
+    return post(c,'upload',title='测试文档',folder=folder,rights='yes',materialYear='2025',file=f)['id']
 def preview(i,n):
     url='/preview/'+str(i)
     r=b.get(url)

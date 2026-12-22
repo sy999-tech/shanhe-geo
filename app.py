@@ -46,7 +46,7 @@ def revision():
 BACKEND=hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 def release():
     version=hashlib.sha256(BACKEND.encode())
-    for name in ('index.html','static/site.css','static/site.js','static/support.js','static/recovery-ui.js','static/mark.svg','static/atlas.png'):
+    for name in ('preview_pdf.py','index.html','static/site.css','static/site.js','static/support.js','static/recovery-ui.js','static/mark.svg','static/atlas.png'):
         stat=(BASE/name).stat()
         version.update(f'{stat.st_size}-{stat.st_mtime_ns}'.encode())
     return version.hexdigest()[:20]
@@ -138,6 +138,17 @@ def init():
             title,_,body=initial.partition(chr(10))
             sql('insert into announcements(title,body) values(?,?)',title[:100],body if len(title)<=100 else initial)
         sql("insert into metadata values('notice-archive','1')")
+    sql("""create table if not exists receipts(id integer primary key autoincrement,uid integer not null,
+            label text not null,digest text not null,png blob not null,listed integer default 1,unique(uid,digest))""")
+    for x in rows("select id,owner,qr from items where owner>0 and length(qr)=48 and status!='deleted'"):
+        if not re.fullmatch('[a-f0-9]{48}',x['qr']):continue
+        path=BLOBS/x['qr']
+        if not path.is_file():continue
+        png=path.read_bytes()
+        digest=hashlib.sha256(png).hexdigest()
+        sql("insert or ignore into receipts(uid,label,digest,png) values(?,?,?,?)",x['owner'],'微信收款码 '+str(x['id']),digest,png)
+        rid=one('select id from receipts where uid=? and digest=?',x['owner'],digest)[0]
+        sql('update items set qr=? where id=?', 'saved:'+str(rid), x['id'])
     db().commit()
 def prune_folders():
     sql("""delete from folders where (path in ('教学资源/教学设计','教学资源/PPT 课件') or path like '学科课程/拓展与补充/日语/%')
@@ -199,7 +210,7 @@ def headers(r):
     r.headers['Cache-Control']='private, no-store' if not request.path.startswith('/static/') else 'no-cache, must-revalidate'
     r.headers['X-Content-Type-Options']='nosniff'
     r.headers['Referrer-Policy']='no-referrer'
-    r.headers['Content-Security-Policy']="default-src 'self'; img-src 'self' blob: https://*.storageapi.dev; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    r.headers['Content-Security-Policy']="default-src 'self'; img-src 'self' data: blob: https://*.storageapi.dev; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
     return r
 @app.get('/health')
 def health():
@@ -300,7 +311,7 @@ def state():
             if entry['author'] in ('资料库整理','资料库'):
                 entry['author']=conf['credit']
     notices=rows('select id,title,body,created,version from announcements order by id desc')
-    return jsonify(announcements=notices,muted=muted,unread=unread,claimable=claimable,bindKey=bindKey,revision=rev,user=dict(g.user),settings=conf,folders=[r[0] for r in sql('select path from folders order by rowid')],items=items,posts=posts,orders=orders)
+    return jsonify(receipts=pay_options(),announcements=notices,muted=muted,unread=unread,claimable=claimable,bindKey=bindKey,revision=rev,user=dict(g.user),settings=conf,folders=[r[0] for r in sql('select path from folders order by rowid')],items=items,posts=posts,orders=orders)
 def order_for(i):
     if g.guest:return None
     return one('select id,ref,status from orders where item=? and buyer=?',i,g.uid)
@@ -325,7 +336,7 @@ def can_delete_item(x):
 def comments(t,i):
     return rows('select c.id,kind,body,created,u.alias author,c.owner=? mine from comments c join users u on c.owner=u.id where target=? and tid=? order by c.id desc',g.uid,t,i)
 def etag(x):
-    return hashlib.sha256(json.dumps([x[k] for k in ('title','folder','teacher','cohort','grade','bio','description','link','code','status')]).encode()).hexdigest()
+    return hashlib.sha256(json.dumps([x[k] for k in ('title','folder','teacher','cohort','grade','bio','description','link','code','status','price','qr','owner')]).encode()).hexdigest()
 @app.get('/api/item/<int:i>')
 def detail(i):
     x=item(i)
@@ -363,17 +374,59 @@ def download(i):
     check(access(x) and not x['link'],'请先完成授权')
     name=re.sub(r'[/\\:\x00-\x1f]','_',x['title'])
     return serve_blob(x,'application/octet-stream',name+'.'+x['ext'].lower(),True)
+import base64, subprocess, tempfile
+from functools import lru_cache
+
+preview_lock=Lock()
+
+@lru_cache(maxsize=6)
+def render_sample(blob,local,ext):
+    with tempfile.TemporaryDirectory(prefix='atlas-preview-') as temp:
+        folder=Path(temp)
+        source=folder/('source.'+ext)
+        if blob.startswith('s3:'):
+            from boto3.s3.transfer import TransferConfig
+            bucket().download_file(os.environ['BUCKET'],blob[3:],str(source),Config=TransferConfig(use_threads=False))
+        else:shutil.copyfile(local,source)
+        options={}
+        if sys.platform.startswith('linux') and os.geteuid()==0:
+            os.chown(folder,65534,65534)
+            os.chown(source,65534,65534)
+            options=dict(user=65534,group=65534,extra_groups=[])
+        env={k:os.environ[k] for k in ('PATH','LANG','PYTHONPATH','TMPDIR') if k in os.environ}
+        env.update(HOME=str(folder),TMPDIR=str(folder),SAL_USE_VCLPLUGIN='svp')
+        subprocess.run([sys.executable,'-B',str(BASE/'preview_pdf.py'),str(source),str(folder)],
+            timeout=60,check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,env=env,**options)
+        return tuple(base64.b64encode(p.read_bytes()).decode('ascii') for p in (folder/'1.jpg',folder/'2.jpg') if p.is_file())
+
+def preview_pages(x):
+    check(not request.args,'仅提供前两页预览',400)
+    blob=x['blob'] or ''
+    local='' if blob.startswith('s3:') else str(file_path(x))
+    try:
+        if not preview_lock.acquire(timeout=12):abort(503,description='预览生成中，请稍后重试')
+        try:pages=render_sample(blob,local,x['ext'].lower())
+        finally:preview_lock.release()
+    except HTTPException:raise
+    except Exception:
+        app.logger.warning('Document preview unavailable for item %s',x['id'])
+        abort(422,description='暂时无法生成预览，请稍后重试或反馈问题。')
+    check(pages,'未能读取预览页面',422)
+    return jsonify(pages=pages)
+
 @app.get('/preview/<int:i>')
 def preview(i):
     x=item(i)
     ext=x['ext'].lower()
-    check(access(x) and not x['link'] and ext in set(images)|{'pdf'})
-    mime='application/pdf' if ext=='pdf' else 'image/'+images[ext].lower()
-    return serve_blob(x,mime,'preview.'+ext,False)
+    check(access(x) and not x['link'] and ext in set(images)|{'pdf','doc','docx'})
+    return preview_pages(x)
 @app.get('/qr/<int:i>')
 def qr(i):
     x=item(i)
-    check(x['qr'] and (order_for(i) or x['owner']==g.uid))
+    order=order_for(i)
+    check(x['price'] and x['qr'] and (order or x['owner']==g.uid))
+    if request.args.get('ref'):check(order and order['ref']==request.args['ref'],'订单已变动，请刷新',409)
+    if x['qr'].startswith('saved:'):return app.response_class(saved_png(x['owner'],x['qr']),mimetype='image/png')
     return send_file(BLOBS/x['qr'],mimetype='image/png')
 
 images={'jpg':'JPEG','jpeg':'JPEG','png':'PNG','gif':'GIF','webp':'WEBP','bmp':'BMP','tiff':'TIFF','tif':'TIFF','avif':'AVIF'}
@@ -460,7 +513,132 @@ def cohort_value(dest,default=''):
     value=request.form.get('cohort',default).strip()
     check(value in ('','2023级','2024级','2025级','2026级'),'请选择适用年级',400)
     return value
+def pay_options():
+    if g.guest:return []
+    result=[dict(value='saved:'+str(c['id']),label=c['label'],url='/receipt/'+str(c['id'])) for c in sql('select id,label from receipts where uid=? and listed=1 order by id desc',g.uid)]
+    if g.admin and one('select id from tip'):
+        result.append(dict(value='tip',label='开发者打赏码',url='/tip.png'))
+    return result
+
+def saved_png(owner,key,listed=False):
+    check(re.fullmatch('saved:[0-9]{1,15}',key),'请选择本人的微信收款码',400)
+    row=one('select png from receipts where id=? and uid=? and (listed or ?)',key[6:],owner,not listed)
+    check(row,'此收款码不可用，请重新选择',403)
+    return row['png']
+
+def receipt_key(current=None):
+    choice=field('qrChoice',32,False) or ('new' if request.files.get('qr') else 'keep')
+    if choice=='keep':
+        check(current,'请先选择或上传微信收款码',400)
+        return current
+    if choice.startswith('saved:'):
+        saved_png(g.uid,choice,True)
+        return choice
+    if choice=='tip':
+        check(g.admin)
+        tip=one('select png from tip')
+        check(tip,'请先设置打赏收款码',400)
+        png=tip['png']
+        title='开发者打赏码'
+    else:
+        check(choice=='new','收款码选项无效',400)
+        title=field('qrLabel',32,False)
+        key=save(request.files.get('qr'),True)[0]
+        try:png=(BLOBS/key).read_bytes()
+        finally:(BLOBS/key).unlink(missing_ok=True)
+    digest=hashlib.sha256(png).hexdigest()
+    previous=one('select id,label from receipts where uid=? and digest=?',g.uid,digest)
+    if previous:
+        i=previous['id']
+        if choice=='new':
+            sql('update receipts set listed=1,label=? where id=?',title or previous['label'],i)
+    else:
+        i=sql('insert into receipts(uid,label,digest,png,listed) values(?,?,?,?,?)',g.uid,title,digest,png,choice!='tip').lastrowid
+        if not title:sql('update receipts set label=? where id=?','微信收款码 '+str(i),i)
+    return 'saved:'+str(i)
+
+def release_receipt(key):
+    if key and key.startswith('saved:'):
+        sql('delete from receipts where id=? and listed=0 and not exists(select 1 from items where qr=?)',key[6:],key)
+
+@app.get('/receipt/<int:i>')
+def my_receipt(i):
+    return app.response_class(saved_png(g.uid,'saved:'+str(i),True),mimetype='image/png')
+
+@app.post('/api/receipt')
+def manage_receipts():
+    sql('begin immediate')
+    action=field('action',10)
+    if action=='add':
+        check(request.files.get('qr') and request.form.get('qrChoice','new')=='new','请选择微信收款码',400)
+        receipt_key()
+    elif action=='remove':
+        i=number()
+        check(sql('update receipts set listed=0 where uid=? and id=? and listed=1',g.uid,i).rowcount)
+        release_receipt('saved:'+str(i))
+    else:abort(400,description='操作无效')
+    sql('update revisions set id=id+1')
+    return done()
+
+def edit_pricing(x):
+    if not any(k in request.form for k in ('price','charge','qrChoice')) and not request.files.get('qr'):return
+    check(x['owner']==g.uid or (g.admin and not x['owner'] and x['source']),'只能调整自己发布或整理的资料价格')
+    amount=price_cents() if 'price' in request.form or 'charge' in request.form else x['price']
+    if amount and not x['price']:
+        check(request.form.get('saleRights')=='yes' or request.form.get('rights')=='yes','请确认拥有收费分享权限',400)
+    key=receipt_key(x['qr']) if amount else None
+    apply_price(x,amount,key)
+
+def apply_price(x,amount,key):
+    if amount==x['price'] and (key==x['qr'] or not amount):return False
+    check(not one("select 1 from orders where item=? and status='paid'",x['id']),'还有待核实的付款，请先处理后再改价或更换收款码。',409)
+    sql("delete from orders where item=? and status='open'",x['id'])
+    sql('update items set price=?,qr=?,owner=? where id=?',amount,key,g.uid,x['id'])
+    release_receipt(x['qr'])
+    return True
+
+def bulk_block(x,pending):
+    if x['owner']!=g.uid and (x['owner'] or not x['source']):return '其他上传者'
+    if x['ext']=='官网':return '官网链接'
+    if x['id'] in pending:return '待核实付款'
+    return ''
+
+@app.get('/api/bulk-pricing')
+def pricing_catalog():
+    check(g.admin)
+    sql('begin')
+    pending={r[0] for r in sql("select item from orders where status='paid'")}
+    entries=[]
+    for x in sql("select * from items where status='public' order by folder,title,id"):
+        reason=bulk_block(x,pending)
+        entries.append(dict(id=x['id'],title=x['title'],folder=x['folder'],price=x['price'],
+                            reason=reason,version=None if reason else etag(x)))
+    return jsonify(items=entries,receipts=pay_options())
+
+@app.post('/api/bulk-pricing')
+def bulk_pricing():
+    check(g.admin)
+    try:selected=json.loads(field('selection',240000))
+    except ValueError:abort(400,description='请选择资料')
+    check(isinstance(selected,dict) and 0<len(selected)<=2500,'每次请选择 1 至 2500 份资料',400)
+    check(field('charge',10) in ('paid','free'),'请选择分享方式',400)
+    amount=price_cents()
+    if amount:check(request.form.get('saleRights')=='yes','请确认拥有收费分享权限',400)
+    sql('begin immediate')
+    pending={r[0] for r in sql("select item from orders where status='paid'")}
+    items=[]
+    for key,version in selected.items():
+        check(re.fullmatch('[1-9][0-9]{0,14}',key),'资料编号无效',400)
+        x=one("select * from items where id=? and status='public'",int(key))
+        check(x and not bulk_block(x,pending) and version==etag(x),
+              '资料或订单已变动，本次没有改价。请重新打开批量定价核对。',409)
+        items.append(x)
+    receipt=receipt_key() if amount else None
+    changed=sum(apply_price(x,amount,receipt) for x in items)
+    return done(changed=changed,total=len(items))
+
 def price_cents():
+    if request.form.get('charge')=='free':return 0
     price=field('price',10,False) or '0'
     check(re.fullmatch(r'\d{1,3}(?:\.\d{1,2})?',price),'价格最多两位小数',400)
     a,_,b=price.partition('.')
@@ -487,16 +665,17 @@ def upload():
     ext='网盘'
     if link: link,code=link_fields()
     try:
-        if cents:q=save(request.files.get('qr'),True)[0]
         if file:
             blob,ext,size=save(file,folder_name=f)
+            if cents:q=receipt_key()
             blob=offload(blob)
+        elif cents:q=receipt_key()
         sql('insert or ignore into folders values(?)',f)
         i=sql('insert into items(owner,title,folder,bio,description,price,ext,size,blob,link,code,qr) values(?,?,?,?,?,?,?,?,?,?,?,?)',g.uid,title,f,bio,desc,cents,ext,size,blob,link,code,q).lastrowid
         sql('update items set cohort=?,teacher=?,grade=? where id=?',cohort,teacher,grade,i)
         return done(id=i)
     except Exception:
-        for k in [q,blob]:
+        for k in [blob]:
             if k:(BLOBS/k).unlink(missing_ok=True)
         raise
 @app.post('/api/edit')
@@ -515,15 +694,11 @@ def edit():
     elif 'grade' in request.form:sql('update items set grade=? where id=?',field('grade',50,False),x['id'])
     sql('insert or ignore into folders values(?)',dest)
     sql('update items set title=?,folder=?,bio=?,description=? where id=?',t,dest,field('bio',500,False),field('description',1200,False),x['id'])
+    edit_pricing(x)
     if x['owner']==g.uid and one('select 1 from returns where item=?',x['id']):
-        amount=price_cents() if 'price' in request.form else x['price']
-        check(amount==0 or x['qr'],'免费资料暂不能转为收费',400)
-        if amount!=x['price']:
-            check(not one("select 1 from orders where item=? and status='paid'",x['id']),'请先核实已有付款',409)
-            sql("delete from orders where item=? and status='open'",x['id'])
-        sql("update items set status='public',price=?,updated=unixepoch() where id=?",amount,x['id'])
+        sql("update items set status='public',updated=unixepoch() where id=?",x['id'])
         sql('delete from returns where item=?',x['id'])
-    if x['ext']=='网盘' and x['owner']==g.uid:
+    if x['ext']=='网盘' and x['owner']==g.uid and 'link' in request.form:
         sql('update items set link=?,code=?,updated=unixepoch() where id=?',*link_fields(),x['id'])
     return done()
 @app.post('/api/visibility')
@@ -545,14 +720,13 @@ def visibility():
         path=file_path(x)
         check(path.suffix[1:].lower() in allowed and path.stat().st_size==x['size'],'文件已改变，请重新核对',400)
         cents=price_cents()
-        q=save(request.files.get('qr'),True)[0] if cents else None
+        q=receipt_key() if cents else None
         key=secrets.token_hex(24)
         try:
             shutil.copyfile(path,BLOBS/key)
             sql("update items set blob=?,created=unixepoch(),owner=?,price=?,qr=? where id=?",key,g.uid,cents,q,x['id'])
         except Exception:
             (BLOBS/key).unlink(missing_ok=True)
-            if q:(BLOBS/q).unlink(missing_ok=True)
             raise
     sql('update items set status=? where id=?',status,x['id'])
     return done()
@@ -567,10 +741,14 @@ def order():
     sql('begin immediate')
     x=item(number())
     check(x['price'] and x['owner']!=g.uid and x['status']=='public')
-    sql('insert or ignore into orders(item,buyer,amount,ref) values(?,?,?,?)',x['id'],g.uid,x['price'],secrets.token_hex(5).upper())
+    if 'price' in request.form:check(str(x['price'])==request.form['price'],'价格已更新，请重新打开资料',409)
+    sql('insert or ignore into orders(id,item,buyer,amount,ref) values(?,?,?,?,?)',secrets.randbelow(9*10**14)+10**14,x['id'],g.uid,x['price'],secrets.token_hex(5).upper())
     return done(**dict(order_for(x['id'])))
 @app.post('/api/paid')
 def paid():
+    sql('begin immediate')
+    if request.form.get('ref'):
+        check(one('select 1 from orders where id=? and ref=? and buyer=?',number(),request.form['ref'],g.uid),'订单已变更。若已经转账，请勿重复付款，请联系上传者。',409)
     check(sql("""update orders set status='paid' where id=? and buyer=? and status='open' and item in
     (select id from items where status='public')""",number(),g.uid).rowcount)
     return done()
@@ -620,6 +798,7 @@ def delete_item(i):
     sql('delete from marks where item=?',i)
     sql('delete from moderation where item=?',i)
     sql('delete from returns where item=?',i)
+    release_receipt(x['qr'])
     db().commit()
     # Only remove randomly named service copies. Never follow or unlink source.
     for key in (x['blob'],x['qr']):

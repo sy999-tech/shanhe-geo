@@ -664,3 +664,42 @@ dialog:has(#resourceForm){width:min(710px,94vw)}
  .platforms button{font-size:13px}
  .install-steps ol{margin:8px 0}
 }
+
+/* 二手书 */
+.book-band .primary{margin-top:18px}
+.book-warning{display:flex;gap:9px;align-items:flex-start;background:var(--tint);padding:12px 16px;color:var(--green);font-size:14px;border-radius:10px}
+.book-warning svg{flex:none;margin-top:2px}
+.book-band+.book-warning{margin:14px 0 24px}
+.book-tools,.book-filters,.book-summary,.book-person,.book-info>div{display:flex;align-items:center;gap:12px;justify-content:space-between}
+.book-tools{margin:0 0 20px;flex-wrap:wrap}
+.book-tools .tabs{display:flex;gap:20px;margin:0;padding:0;white-space:nowrap}
+.book-tools .tabs button{padding:11px 0}
+.book-filters{gap:7px;min-width:0}
+.book-filters input,.book-filters select{width:auto;min-width:0;font-size:14px;padding:9px}
+.book-filters input{flex:1;width:200px}
+.book-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(221px,1fr));gap:22px}
+.book-card{display:flex;flex-direction:column;overflow:hidden;align-items:stretch;text-align:left;border:1px solid var(--line);border-radius:15px;background:var(--paper);padding:0;min-width:0;transition:box-shadow .2s}
+.book-card:hover{box-shadow:0 8px 24px #10271a14}
+.book-cover{aspect-ratio:5/4;background:var(--tint);position:relative;display:grid;place-items:center;color:var(--green)}
+.book-cover img{position:absolute;width:100%;height:100%;object-fit:cover;inset:0}
+.book-cover span{position:absolute;top:10px;left:10px;border-radius:6px;background:var(--paper);padding:3px 9px;font-size:12px;font-weight:600}
+.book-info{display:grid;gap:5px;padding:14px;overflow-wrap:anywhere}
+.book-info strong{font-size:17px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.book-info b,.book-summary b{color:#ae4925;font-size:21px;line-height:1.4}
+.book-summary,.book-person{flex-wrap:wrap;overflow-wrap:anywhere}
+.book-person span{flex:1;min-width:120px}
+.book-person,.book-contact{background:var(--tint);border-radius:12px;padding:14px;overflow-wrap:anywhere}
+.book-person button{background:var(--paper);padding:7px 10px}
+.book-gallery,.book-preview{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory}
+.book-gallery img{flex:0 0 100%;width:100%;height:min(45vh,410px);background:var(--bg);object-fit:contain;border-radius:12px;scroll-snap-align:center}
+.book-preview img{width:22%;aspect-ratio:1;object-fit:cover;border-radius:8px}
+@media(min-width:841px) and (max-width:1170px){.top:has([data-v="二手书"]){flex-wrap:wrap;gap:0;padding-top:12px}.top:has([data-v="二手书"]) nav{order:3;width:100%;gap:26px;overflow:auto}.top:has([data-v="二手书"]) nav button{padding:15px 0 12px}}
+@media(max-width:760px){
+.book-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.book-info{padding:10px}.book-info strong{font-size:15px}.book-info b{font-size:18px}
+.book-info>div{flex-wrap:wrap;gap:3px}.book-info small{font-size:12px}
+.book-tools .tabs,.book-filters{width:100%;gap:6px;justify-content:space-between}
+.book-tools .tabs button{font-size:14px}.book-filters select{max-width:30%;padding:8px 4px;font-size:13px}
+.book-filters input{width:0}.book-warning{font-size:13px;padding:10px}
+.book-band+.book-warning{margin-bottom:10px}.book-tools{margin-bottom:14px}
+}

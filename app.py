@@ -1,4 +1,5 @@
 """山河集 · local-first geography library."""
+import books
 import members, continuity, proofs, messages, points
 import os, sys, hashlib, sqlite3, json, re, time, secrets, shutil, zipfile, warnings
 from pathlib import Path
@@ -47,7 +48,7 @@ def revision():
 BACKEND=hashlib.sha256(Path(__file__).read_bytes()+(BASE/'members.py').read_bytes()).hexdigest()
 def release():
     version=hashlib.sha256(BACKEND.encode())
-    for name in ('push.py','static/device.js','static/sw.js','static/app.webmanifest','static/install.html','static/format.js','points.py','static/points.js','messages.py','static/messages.js','proofs.py','static/checkout.js','preview_pdf.py','index.html','static/site.css','static/site.js','static/members.js','static/pay-reminder.js','static/support.js','static/recovery-ui.js','static/mark.svg','static/atlas.png'):
+    for name in ('books.py','static/books.js','push.py','static/device.js','static/sw.js','static/app.webmanifest','static/install.html','static/format.js','points.py','static/points.js','messages.py','static/messages.js','proofs.py','static/checkout.js','preview_pdf.py','index.html','static/site.css','static/site.js','static/members.js','static/pay-reminder.js','static/support.js','static/recovery-ui.js','static/mark.svg','static/atlas.png'):
         stat=(BASE/name).stat()
         version.update(f'{stat.st_size}-{stat.st_mtime_ns}'.encode())
     return version.hexdigest()[:20]
@@ -273,6 +274,7 @@ def init():
         rid=one('select id from receipts where uid=? and digest=?',x['owner'],digest)[0]
         sql('update items set qr=? where id=?', 'saved:'+str(rid), x['id'])
     proofs.init(db())
+    books.init(db())
     messages.init(db())
     points.init(db())
     db().commit()
@@ -499,7 +501,7 @@ def state():
     for order in orders:
         if order['item'] in titles:order['title']=titles[order['item']]
     notices=rows('select id,title,body,created,version from announcements order by id desc')
-    return jsonify(points=points.summary(one),mail=messages.summary(one),audiences=AUDIENCES,yearLimit=year_limit(),school=SCHOOL,schoolFolders=SCHOOL_FOLDERS,receipts=pay_options(),announcements=notices,muted=muted,unread=unread,claimable=claimable,bindKey=bindKey,revision=rev,user=dict(g.user),settings=conf,folders=[r[0] for r in sql('select path from folders order by rowid')],items=items,posts=posts,orders=orders)
+    return jsonify(bookPending=books.pending(one),points=points.summary(one),mail=messages.summary(one),audiences=AUDIENCES,yearLimit=year_limit(),school=SCHOOL,schoolFolders=SCHOOL_FOLDERS,receipts=pay_options(),announcements=notices,muted=muted,unread=unread,claimable=claimable,bindKey=bindKey,revision=rev,user=dict(g.user),settings=conf,folders=[r[0] for r in sql('select path from folders order by rowid')],items=items,posts=posts,orders=orders)
 def order_for(i):
     if g.guest:return None
     return one('select id,ref,status from orders where item=? and buyer=?',i,g.uid)
@@ -1127,6 +1129,7 @@ def save_contact():
     sql("insert or replace into metadata values('contact',?)",field('contact',350,False))
     sql('update revisions set id=id+1')
     return done()
+books.install(app,globals())
 proofs.install(app,globals())
 messages.install(app,globals())
 points.install(app,globals())

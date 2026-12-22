@@ -179,7 +179,7 @@ function auth(){
 }
 const it=i=>S.items.find(x=>x.id==i)
 const pendingReceipts=()=>S.orders.filter(o=>o.seller&&!o.deleted&&(o.followState==='submitted'||o.status==='paid'&&!o.followState)).length
-const pending=()=>S.items.filter(x=>x.mine&&x.reason).length+(S.unread||0)+pendingReceipts()
+const pending=()=>(S.bookPending||0)+S.items.filter(x=>x.mine&&x.reason).length+(S.unread||0)+pendingReceipts()
 function signature(){
  return S.settings.credit?'<small class="signature">2023级地理科学'+esc(S.settings.credit)+'</small>':''
 }
@@ -187,7 +187,7 @@ function byline(x){
  const source=x.curator&&x.author&&x.author!==x.curator?x.author+' · ':''
  return source+'由'+(x.curator||x.author||'资料库')+'整理'
 }
-const boardHash='#announcements'
+const boardHash='#announcements', bookHash='#books'
 function boardLink(label='站点公告'){
  return `<a class="board-jump" href="${boardHash}">${ic('broadcast',19)}<strong>${label}</strong>${ic('more',14)}</a>`
 }
@@ -228,21 +228,22 @@ function editNews(id){
  ${submit(n?'保存修改':'发布公告')}</form>`)
 }
 function navigate(pageName){
- if(pageName==='公告栏'&&location.hash!==boardHash)history.pushState(null,'',boardHash)
- if(pageName!=='公告栏'&&location.hash===boardHash)history.pushState(null,'',location.pathname+location.search)
+ const hash=pageName==='公告栏'?boardHash:pageName==='二手书'?bookHash:''
+ if(hash!==location.hash&&(hash||[boardHash,bookHash].includes(location.hash)))history.pushState(null,'',hash||location.pathname+location.search)
  reset();page=pageName
 }
 window.addEventListener('hashchange',()=>{
  if(!S?.user)return
- if(location.hash===boardHash||(!location.hash&&page==='公告栏')){
+ if([bookHash,boardHash].includes(location.hash)||(!location.hash&&['公告栏','二手书'].includes(page))){
    reset();page=location.hash===boardHash?'公告栏':'资料库'
    shell();window.scrollTo(0,0)
  }
 })
 function shell(){
  if(location.hash===boardHash)page='公告栏'
+ if(location.hash===bookHash&&!S.user.guest)page='二手书'
  const admin=S.user.admin
- const names=['资料库','公告栏','互助社区',...(S.user.guest?[]:['我的空间']),...(admin?['开发者']:[])]
+ const names=['资料库','公告栏','互助社区',...(S.user.guest?[]:['二手书','我的空间']),...(admin?['开发者']:[])]
  root.innerHTML=`<header><div class="wrap top">${logo()}<nav>${names.map(n=>btn('page',n+(n==='我的空间'&&pending()?' · '+pending():''),n,n===page?'active':'')).join('')}</nav>
  <div class="actions">${S.user.guest?'':btn('inbox',ic('chat',18)+'信息'+badge(S.mail.unread),'','mail-entry')}${S.user.guest?'':btn('upload',ic('upload',17)+'上传资料','','primary')}${S.user.guest?btn('logout','退出游客','','link'):btn('account',esc([...S.user.alias][0]),'','avatar','账号与退出')}</div></div></header>${dueBanner()}
  <main class="wrap main">${page==='资料库'&&S.settings.notice?`<section class="bulletin">${boardLink()}<p>${esc(S.settings.notice.split('\n')[0])}</p><a class="link" href="#feedback" data-act="feedback">问题反馈 ${ic('arrow',15)}</a></section>`:''}<div id="view"></div></main>
@@ -252,6 +253,7 @@ function shell(){
  else if(page==='补缴')repayment()
  else if(page==='公告栏')board()
  else if(page==='互助社区')community()
+ else if(page==='二手书'&&!S.user.guest)bookMarket()
  else developer()
  schedulePopup()
 }
@@ -284,7 +286,7 @@ function library(){
  const mine=['我的收藏','我的上传','我的订单','收款核实','我的需求','信息','我的积分']
  $('#view').innerHTML=band(home?'地理资料库':S.user.alias,home?S.settings.subtitle:`${S.user.admin?'开发者':'成员'} · ${S.items.filter(x=>x.mine).length} 份上传，${S.items.filter(x=>x.marked).length} 份收藏`,home?search()+homeTip():btn('account',ic('user')+'账号设置','','light'))+
  `<div class="layout"><aside>${tab==="我的积分"&&!home?"":pointShortcut()}<h3>${home?'资料目录':'我的空间'}</h3>
- ${home?[['','全部资料','grid'],...roots.map((s,i)=>[s,s,['book','map','files'][i]])].map(([v,n,icon])=>btn('path',ic(icon)+n+'<small>'+S.items.filter(x=>under(x.folder,v)&&x.status!=='hidden').length+'</small>',v,(!v&&!path||v&&under(path,v))?'active':'')).join(''):mine.map((n,i)=>btn('tab',ic(['mark','upload','files','shield','chat','chat','compass'][i])+n+(i===5?badge(S.mail.unread):'')+(i===3&&pendingReceipts()?' ('+pendingReceipts()+')':''),n,i===5?'mail-entry':n===tab?'active':'')).join('')}
+ ${home?[['','全部资料','grid'],...roots.map((s,i)=>[s,s,['book','map','files'][i]])].map(([v,n,icon])=>btn('path',ic(icon)+n+'<small>'+S.items.filter(x=>under(x.folder,v)&&x.status!=='hidden').length+'</small>',v,(!v&&!path||v&&under(path,v))?'active':'')).join(''):btn('bookPending',ic('book')+'二手书 · 待评价'+badge(S.bookPending),'','book-pending')+mine.map((n,i)=>btn('tab',ic(['mark','upload','files','shield','chat','chat','compass'][i])+n+(i===5?badge(S.mail.unread):'')+(i===3&&pendingReceipts()?' ('+pendingReceipts()+')':''),n,i===5?'mail-entry':n===tab?'active':'')).join('')}
  ${home?`<div class="sidebottom">${btn('plan',ic('compass')+'培养方案'+ic('more',14))}${btn('about',ic('shield')+'分享须知'+ic('more',14))}</div>`:''}</aside>
  <section class="results" id="results"></section></div>`
  renderList()
@@ -718,6 +720,7 @@ document.addEventListener('submit',async e=>{
  if(['upload','visibility','edit'].includes(a)&&data.get('charge')==='free')data.set('price','0')
  const b=form.querySelector('[type=submit]');b.disabled=true
  try{
+ if(a?.startsWith('books')){await saveBook(a,data);return}
  if(a==='message'){await sendLetter(form,data);return}
  if(a==='find-member'){await searchMember(data);return}
  if(a==='proof')b.textContent='正在识别账单…'
@@ -750,6 +753,7 @@ document.addEventListener('click',async e=>{
  b.disabled=true
  try{
  if(S.user?.guest&&['upload','edit','mark','order','paid','confirm','reject','post','solve','delete','removeItem','visibility','return','mute'].includes(a)){toast('游客只能浏览，请先登录');return}
+ if(a.startsWith('book')){await bookAction(a,v);return}
  switch(a){
  case 'guest':await api('guest',{});reset();page='资料库';await load();rightsReminder();break
  case 'auth':reg=!!+v;auth();break
@@ -941,7 +945,7 @@ async function synchronize(){
   if((modal.open&&!modal.dataset.target)||(page==='开发者'&&dirty())||$('#view [name=proof]')?.files.length)return
   const {target,id}=modal.dataset
   const focus=document.activeElement
-  const searchActive=focus?.id==='query'
+  const searchActive=['query','bookQuery'].includes(focus?.id)
   const start=focus?.selectionStart,end=focus?.selectionEnd
   const y=scrollY
   S=data;pendingUpdate=false
@@ -954,7 +958,7 @@ async function synchronize(){
     $('header').insertAdjacentHTML('afterend',dueBanner())
     await refreshInbox()
    }else shell()
-   if(searchActive&&$('#query')){$('#query').focus({preventScroll:true});$('#query').setSelectionRange(start,end)}
+   if(searchActive&&document.getElementById(focus.id)){const input=document.getElementById(focus.id);input.focus({preventScroll:true});input.setSelectionRange(start,end)}
    window.scrollTo(0,y)
   }else{
    $('.mast strong').textContent=S.settings.brand

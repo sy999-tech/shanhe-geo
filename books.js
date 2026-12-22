@@ -1,28 +1,28 @@
 'use strict'
-const bookWarning = () => `<div class="book-warning">${ic('shield',19)}<span>请前往卖家提供的联系方式所在平台交易，<strong>本站不提供交易服务。</strong>请双方核实身份和书况，谨防诈骗。</span></div>`
+const bookWarning = (person='卖家') => `<div class="book-warning">${ic('shield',19)}<span>请前往${person}提供的联系方式所在平台交易，<strong>本站不提供交易服务。</strong>请双方核实身份和书况，谨防诈骗。</span></div>`
 const bookPhoto = (id,n=0) => `/api/books/${id}/photo/${n}`
 const bookPrice = p => '¥'+(p/100).toFixed(2).replace(/\.00$/,'')
-const bookTabs = ['逛书摊','我的发布','我想要的','待评价']
+const bookTabs = ['逛书摊','求购','我的发布','我想要的','待评价']
 async function bookMarket(){
  const view=$('#view')
  if(!tab)tab=bookTabs[0]
- view.innerHTML=`<section class="band book-band"><h1>二手书集市</h1><p>让读过的书，遇见下一位读者。</p>${btn('bookNew',ic('plus')+'发布二手书','','primary')}</section>
- ${bookWarning()}<div class="book-tools"><div class="tabs">${bookTabs.map(t=>btn('bookTab',t+(t==='待评价'&&S.bookPending?' · '+S.bookPending:''),t,t===tab?'active':'')).join('')}</div>
- <div class="book-filters"><input id="bookQuery" type="search" placeholder="搜索书名或卖家" aria-label="搜索书名或卖家" value="${esc(q)}"><select id="bookMethod" aria-label="交付方式">${opt(['全部方式','自取','配送'],fmt)}</select><select id="bookSort" aria-label="排序">${opt(['最新发布','价格从低到高','价格从高到低'],sort)}</select></div></div>
+ view.innerHTML=`<section class="band book-band"><h1>二手书集市</h1><p>让读过的书，遇见下一位读者。</p><div class="book-buttons">${btn('bookNew',ic('plus')+'发布二手书','','primary')}${btn('bookWant',ic('search')+'发布求购','','light')}</div></section>
+ ${bookWarning('对方')}<div class="book-tools"><div class="tabs">${bookTabs.map(t=>btn('bookTab',t+(t==='待评价'&&S.bookPending?' · '+S.bookPending:''),t,t===tab?'active':'')).join('')}</div>
+ <div class="book-filters"><input id="bookQuery" type="search" placeholder="搜索书名或昵称" aria-label="搜索书名或昵称" value="${esc(q)}"><select id="bookMethod" ${tab==='求购'?'hidden':''} aria-label="交付方式">${opt(['全部方式','自取','配送','求购'],fmt)}</select><select id="bookSort" aria-label="排序">${opt(['最新发布','价格从低到高','价格从高到低'],sort)}</select></div></div>
  <div id="bookList" aria-live="polite">正在找书…</div>`
  const list=$('#bookList')
  try{
   const {books}=await api('books')
   if(!list.isConnected)return
   function draw(){
-   const items=books.filter(b=>[b.status==='在售',b.mine,b.interested,b.pending][bookTabs.indexOf(tab)]&&
+   const items=books.filter(b=>[b.status==='在售',b.status==='求购中',b.mine,b.interested&&b.method!=='求购',b.pending][bookTabs.indexOf(tab)]&&
      (!fmt||b.method===fmt)&&(b.title+' '+b.alias).toLowerCase().includes(q.trim().toLowerCase()))
    if(sort)items.sort((a,b)=>(a.price-b.price)*(sort==='价格从低到高'?1:-1))
-   list.innerHTML=items.length?`<div class="book-grid">${items.map(b=>btn('bookDetail',`
+   list.innerHTML=items.length?`<div class="book-grid">${items.map(b=>b.method==='求购'?wantedCard(b):btn('bookDetail',`
     <div class="book-cover">${b.status==='在售'?`<img loading="lazy" src="${bookPhoto(b.id)}" alt="">`:ic('book',52)}<span>${b.pending?'待评价':b.status==='在售'?b.method:b.status}</span></div>
     <div class="book-info"><strong>${esc(b.title)}</strong><div><b>${bookPrice(b.price)}</b><small>${b.mine?b.contacts+' 人想要':b.bought?'已购':b.interested?'已联系':day(b.created)}</small></div>
     <small>${b.mine?'我发布的':esc(b.alias)}</small></div>`,b.id,'book-card')).join('')}</div>`:
-    empty(q||fmt?'没有找到匹配的书':({'逛书摊':'书摊还空着，来发布第一本书吧','我的发布':'你还没有发布二手书','我想要的':'点过「我想要」的书会出现在这里','待评价':'暂时没有待评价的书'})[tab],
+    empty(q||fmt?'没有找到匹配的书':({'求购':'暂时没有求购信息，发布一本你想找的书吧','逛书摊':'书摊还空着，来发布第一本书吧','我的发布':'你还没有发布二手书','我想要的':'点过「我想要」的书会出现在这里','待评价':'暂时没有待评价的书'})[tab],
     !q&&!fmt&&tab===bookTabs[0]?btn('bookNew','发布第一本书','','link'):'')
   }
   $('#bookQuery').oninput=e=>{q=e.target.value;draw()}
@@ -65,6 +65,7 @@ function newBook(){
 }
 async function bookDetail(id){
  const b=await api('books/'+id)
+ if(b.method==='求购')return wantedDetail(b)
  const mine=b.owner===S.user.id,live=b.status==='在售',sold=b.status==='已售出',contact=b.contacts[0]
  const action=(a,label,cls='light')=>btn('bookChange',label,id+'/'+a,cls)
  const chat=uid=>btn('chat',ic('chat',16)+'私信',uid,'light')
@@ -99,21 +100,55 @@ async function saveBook(path,data){
  const action=path.split('/').pop()
  if(['books','relist','sold'].includes(action)){reset();tab='我的发布'}
  await load()
- if(['review','remove','assign'].includes(action))modal.close()
+ if(['review','remove','assign','found'].includes(action))modal.close()
  else await bookDetail(result.id)
- toast(({books:'二手书已发布',interest:'联系方式及交付方式已发到「信息」',sold:'已售出，帖子已下架',relist:'已重新上架',assign:'已向买家发送待评价',review:'评价已提交',receive:'已确认收书',destination:'已发送收书地址',remove:'已撤下'})[action])
+ toast(({books:data.get?.('method')==='求购'?'求购已发布':'二手书已发布',offer:'求购者微信号已发到「信息」',found:'已求到，求购帖已下架',interest:'联系方式及交付方式已发到「信息」',sold:'已售出，帖子已下架',relist:'已重新上架',assign:'已向买家发送待评价',review:'评价已提交',receive:'已确认收书',destination:'已发送收书地址',remove:'已撤下'})[action])
 }
 async function bookAction(a,v){
+ if(a==='bookWant')return newWantedBook()
  if(a==='bookNew')return newBook()
  if(a==='bookDetail')return bookDetail(v)
  if(a==='bookTab'||a==='bookPending'){
   navigate('二手书');tab=v||'待评价';shell();return
  }
+ if(a==='bookWithdraw'&&confirm('确认撤下这条求购？'))return saveBook('books/'+v+'/remove',{})
  if(a==='bookAssign'){
   const [id,buyer]=v.split('/')
   if(confirm('确认这位用户是实际买家？待评价将只发给该用户，确认后不可更换。'))await saveBook('books/'+id+'/assign',{id:buyer})
  }else if(a==='bookChange'){
-  const msg={remove:'确认撤下并删除照片？此操作不可恢复。',receive:'确认已经收到这本书？',relist:'确认按原标价、联系方式和地址重新上架？旧意向不会带到新帖。'}[v.split('/')[1]]
+  const msg={found:'已找到这本书，确认结束求购？',remove:'确认撤下并删除照片？此操作不可恢复。',receive:'确认已经收到这本书？',relist:'确认按原标价、联系方式和地址重新上架？旧意向不会带到新帖。'}[v.split('/')[1]]
   if(!msg||confirm(msg))await saveBook('books/'+v,{})
  }
+}
+
+function newWantedBook(){
+ dialog('发布求购',`<form data-form="books">
+ <input type="hidden" name="method" value="求购">
+ ${fld('想买的书','title','',70,true,'例如：人文地理学（第二版）')}
+ <label>期望价格（元）<input name="price" type="number" required min="0" max="99999.99" step=".01" inputmode="decimal" placeholder="0.00"></label>
+ ${fld('微信号','wechat','',50,true,'请填写可以搜索到你的微信号')}
+ <small>登录成员点击「我有这本书」后，会看到你的微信号并收到自动私信。请勿将微信号写在书名或补充说明中。</small>
+ <label>补充说明（选填）<textarea name="details" rows="3" maxlength="1500" placeholder="可以说明出版社、版次、书况或交接地点偏好"></textarea></label>
+ ${bookWarning('对方')}${submit('确认发布求购')}</form>`)
+}
+function wantedCard(b){
+ return btn('bookDetail',`<div class="wanted-label">${ic('book',20)} ${b.status} <small>${day(b.created)}</small></div>
+ <div class="book-info"><strong>${esc(b.title)}</strong><div><b>期望 ${bookPrice(b.price)}</b></div>
+ <small>${b.mine?'我发布的':esc(b.alias)}${b.interested?' · 已联系':''}</small></div>`,b.id,'book-card wanted-card')
+}
+function wantedDetail(b){
+ const mine=b.owner===S.user.id, live=b.status==='求购中'
+ let body=`<div class="book-summary"><b>期望 ${bookPrice(b.price)}</b><span>${b.status}</span>${memberLink(b.owner,b.alias)}</div>
+ ${b.details?'<p>'+esc(b.details)+'</p>':''}<small>发布于 ${day(b.created)}</small>${bookWarning('求购者')}`
+ if(live&&b.wechat)body+=`<div class="book-contact"><b>求购者微信号：${esc(b.wechat)}</b></div>`
+ if(live&&!mine){
+  if(!b.wechat)body+='<small>点击后可查看求购者微信号，系统会自动向对方发送联系意向。</small>'+btn('bookChange','我有这本书',b.id+'/offer','primary')
+  body+=btn('chat',ic('chat')+'私信求购者',b.owner,'light')
+ }
+ if(live&&mine){
+  body+=btn('bookChange','✓ 已求到，结束求购',b.id+'/found','primary')
+  if(b.contacts.length)body+='<h3>有这本书的人</h3>'+b.contacts.map(c=>`<div class="book-person"><span>${esc(c.alias)}</span>${btn('chat','私信联系',c.uid,'light')}</div>`).join('')
+ }
+ if(live&&(mine||S.user.admin))body+=btn('bookWithdraw','撤下求购',b.id,'link')
+ dialog('求购 · '+b.title,body)
 }

@@ -262,6 +262,16 @@ def init():
                 sql('update settings set notice=?',title)
             sql('update revisions set id=id+1')
         sql("insert into metadata values('bulletin-app-release','1')")
+    # Append to the verified release bulletin only. Preserve every existing style run.
+    if not one("select 1 from metadata where k='bulletin-wanted-books'"):
+        bulletin=one("select body from announcements where id=1 and version=4 and title=?",
+                     '山河集 App 上线，积分可兑换资料')
+        if bulletin and bulletin['body'].startswith('⟦SH1⟧[') and bulletin['body'].endswith(']'):
+            extra=[[0,'\n\n'],[3,'求购二手书'],[0,'　到「二手书 → 发布求购」填写书名、期望价格和微信号。有书的同学可在「求购」中点击「我有这本书」，查看微信号或私信联系。求到后请点击「已求到」下架。请前往微信交易，本站不提供交易服务，请双方核实身份和书况。']]
+            body=bulletin['body'][:-1]+','+json.dumps(extra,ensure_ascii=False,separators=(',',':'))[1:]
+            sql('update announcements set body=?,version=version+1 where id=1 and version=4',body)
+            sql('update revisions set id=id+1')
+        sql("insert into metadata values('bulletin-wanted-books','1')")
     sql("""create table if not exists receipts(id integer primary key autoincrement,uid integer not null,
             label text not null,digest text not null,png blob not null,listed integer default 1,unique(uid,digest))""")
     for x in rows("select id,owner,qr from items where owner>0 and length(qr)=48 and status!='deleted'"):

@@ -56,7 +56,7 @@ def install(app, env):
     def book_active(i):
         x = one("""SELECT b.*,u.alias FROM books b JOIN users u ON u.id=b.owner
                    JOIN member_info m ON m.uid=b.owner WHERE b.id=? AND
-                   ((status='在售' AND m.suspended=0) OR b.owner=? OR buyer=?)""", i,g.uid,g.uid)
+                   ((status IN ('在售','求购中') AND m.suspended=0) OR b.owner=? OR buyer=?)""", i,g.uid,g.uid)
         check(x, '帖子已下架', 404)
         return x
 
@@ -67,7 +67,7 @@ def install(app, env):
             (SELECT count(*) FROM book_contacts WHERE book=b.id) contacts
             FROM books b JOIN users u ON u.id=b.owner JOIN member_info m ON m.uid=b.owner
             LEFT JOIN book_contacts c ON c.book=b.id AND c.uid=?
-            WHERE (b.status='在售' AND m.suspended=0) OR b.owner=? OR b.buyer=?
+            WHERE (b.status IN ('在售','求购中') AND m.suspended=0) OR b.owner=? OR b.buyer=?
             ORDER BY b.id DESC""", *([g.uid]*6)))
 
     @app.get('/api/books/<int:i>/photo/<int:pos>')
@@ -87,7 +87,7 @@ def install(app, env):
         b['contacts'] = rows("""SELECT uid,alias,destination,received FROM book_contacts
             JOIN users ON id=uid WHERE book=? AND (? OR uid=?) ORDER BY received DESC,uid""",
             i,b['owner']==g.uid,g.uid)
-        if b['owner']!=g.uid and (not b['contacts'] or b['status']!='在售'):
+        if b['owner']!=g.uid and (not b['contacts'] or b['status'] not in ('在售','求购中')):
             if b['status']!='在售':
                 b['photos'] = 0
             del b['wechat'], b['address']
@@ -95,22 +95,26 @@ def install(app, env):
 
     @app.post('/api/books')
     def book_publish():
-        title, details = field('title',70), field('details',1500)
-        method, address, wechat = field('method',4), field('address',100), field('wechat',50,False)
-        check(method in ('自取','配送'),'请选择自取或配送',400)
+        method = field('method',4)
+        wanted = method=='求购'
+        check(method in ('自取','配送','求购'),'请选择交付方式或求购',400)
+        title, details = field('title',70), field('details',1500,not wanted)
+        address = '' if wanted else field('address',100)
+        wechat = field('wechat',50,wanted)
         price = field('price',8)
         check(re.fullmatch(r'[0-9]{1,5}(?:\.[0-9]{1,2})?',price),'请填写标价，最多两位小数',400)
         yuan, _, cents = price.partition('.')
         amount = int(yuan)*100 + int(cents.ljust(2,'0'))
         uploads = request.files.getlist('photos')
-        check(1<=len(uploads)<=4,'请上传 1 至 4 张实拍照片',400)
+        check((not uploads if wanted else 1<=len(uploads)<=4),'请上传 1 至 4 张实拍照片',400)
         images = [photo(f,check) for f in uploads]
         sql('BEGIN IMMEDIATE')
         check(one("SELECT count(*) FROM books WHERE owner=? AND created>unixepoch()-86400",g.uid)[0]<20,
               '每天最多发布 20 条书帖',429)
         check(shutil.disk_usage(files).free>sum(map(len,images))+50*1024**2,'站点存储不足',507)
-        i = sql("""INSERT INTO books(owner,title,details,price,method,address,wechat)
-                   VALUES(?,?,?,?,?,?,?)""",g.uid,title,details,amount,method,address,wechat).lastrowid
+        i = sql("""INSERT INTO books(owner,title,details,price,method,address,wechat,status)
+                   VALUES(?,?,?,?,?,?,?,?)""",g.uid,title,details,amount,method,address,wechat,
+                   '求购中' if wanted else '在售').lastrowid
         saved = []
         try:
             for pos, data in enumerate(images):
@@ -131,6 +135,23 @@ def install(app, env):
         b = book_active(i)
         owner = b['owner']
         mine = owner==g.uid
+        if b['method']=='求购':
+            check(b['status']=='求购中','求购已结束',409)
+            if action=='offer':
+                check(not mine)
+                check(sql("""INSERT OR IGNORE INTO book_contacts(book,uid,destination) VALUES(?,?,'')""",
+                          i,g.uid).rowcount,'已联系求购者',409)
+                notify(sql,g.uid,owner,f"我有你求购的《{b['title']}》，可以聊聊书况和交付方式。")
+                notify(sql,owner,g.uid,f"【求购自动回复】《{b['title']}》期望价 ¥{b['price']/100:.2f}\n"
+                       f"求购者微信号：{b['wechat']}\n请前往微信交易，本站不提供交易服务。请双方核实身份和书况，谨防诈骗。")
+            elif action in ('found','remove'):
+                check(mine or (action=='remove' and g.admin))
+                sql("UPDATE books SET status=?,wechat='' WHERE id=?",'已求到' if action=='found' else '已撤下',i)
+                sql('DELETE FROM book_contacts WHERE book=?',i)
+            else:
+                check(False,'求购帖不支持此操作',400)
+            sql('UPDATE revisions SET id=id+1')
+            return done(id=i)
         if action in ('relist','assign'):
             check(mine and b['status']=='已售出','仅卖家可处理已售出的书',409)
         elif action in ('review','receive'):

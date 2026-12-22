@@ -80,3 +80,42 @@ with app.app.app_context():
     assert not app.one('select 1 from orders')
     assert not list(app.BLOBS.glob('book-*'))
 print('PASS book contacts, automatic messages, private addresses, sold, relisting, ratings')
+
+wish=dict(title='人文地理学',method='求购',price='18.50',wechat='reader_wx')
+for key in ('title','price','wechat'):
+    post(buyer,'books',400,**{**wish,key:''})
+i=post(buyer,'books',**wish)['id']
+path='books/'+str(i)
+assert 'reader_wx' not in str(get(seller,'books'))
+assert 'wechat' not in get(seller,path)
+assert guest.get('/api/'+path).status_code==403
+post(buyer,path+'/offer',403)
+post(seller,path+'/found',403)
+post(seller,path+'/interest',400)
+post(buyer,path+'/sold',400)
+post(seller,path+'/offer')
+post(seller,path+'/offer',409)
+assert get(seller,path)['wechat']=='reader_wx'
+assert 'wechat' not in get(other,path)
+assert get(buyer,path)['contacts'][0]['uid']==get(seller,'state')['user']['id']
+with app.app.app_context():
+    assert 'reader_wx' in app.one('select body from letters order by id desc limit 1')[0]
+post(buyer,path+'/found')
+assert get(buyer,path)['status']=='已求到'
+assert not get(other,'books')['books']
+post(other,path+'/offer',404)
+assert get(buyer,'state')['bookPending']==0
+print('PASS want ads, private WeChat handoff and closing')
+
+with app.app.app_context():
+    old='⟦SH1⟧[[3,"保留格式"],[0,"　原文。"]]'
+    title='山河集 App 上线，积分可兑换资料'
+    app.sql("delete from metadata where k='bulletin-wanted-books'")
+    app.sql('insert or replace into announcements(id,title,body,version,created) values(1,?,?,4,123)',title,old)
+    app.db().commit()
+    app.init()
+    app.init()
+    a=app.one('select * from announcements where id=1')
+    assert a['title']==title and a['created']==123 and a['version']==5
+    assert a['body'].startswith(old[:-1]+',') and app.plain_text(a['body']).count('求购二手书')==1
+print('PASS bulletin preserves formatting and is appended exactly once')

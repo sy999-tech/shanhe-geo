@@ -30,16 +30,33 @@ function folderPicker(f){
    const choices=children(prefix)
    if(!choices.length)break
    const sel=document.createElement('select')
-   sel.setAttribute('aria-label','目录第 '+(i+1)+' 级')
+   const labels=selected[0]==='学科课程'?(selected[1]==='拓展与补充'?['栏目','补充方向','课程','资料类型']:['栏目','入学年级','培养方向','课程大类','具体课程','资料类型']):['栏目',selected[0]==='教学资源'?'教学分类':'教务分类','子分类']
+   const label=document.createElement('label')
+   label.textContent=labels[i]||'子分类'
+   sel.setAttribute('aria-label',label.textContent)
    sel.innerHTML=opt(choices,selected[i])
    const base=prefix
    const before=prefix?prefix+'/':''
    prefix=before+sel.value
    sel.onchange=()=>{const next=before+sel.value;folderPicker(S.folders.find(v=>under(v,next))||next)}
-   wrap.append(sel)
+   label.append(sel);wrap.append(label)
  }
  $('#folderValue').value=prefix
- const other=prefix.startsWith('学科课程/')&&prefix.endsWith('/其他资料')
+ const exam=prefix.endsWith('/期末资料')
+ $('#examGrade').hidden=!exam
+ $('[name=grade]').disabled=!exam
+ if(!exam)$('[name=grade]').value=''
+ const trail=$('#folderTrail')
+ const custom=$('[name=custom]')
+ const syncTrail=()=>{const names=prefix.split('/');if(!custom.disabled&&custom.value.trim())names[names.length-1]=custom.value.trim();trail.textContent=names.join(' › ')}
+ custom.oninput=syncTrail
+ const other=prefix.endsWith('/其他资料')
  $('#customWrap').hidden=!other
- $('[name=custom]').disabled=!other
+ custom.disabled=!other;syncTrail()
+}
+
+async function showContact(){
+ const {contact}=await api('contact')
+ dialog('开发者信息',`<p>${esc(contact)||'暂未设置联系方式'}</p><p class="notice">${sole}</p>${btn('support','提交问题反馈','','link')}
+ ${S.user.admin?`<form data-form="contact">${area('编辑联系信息（仅登录后可见）','contact',contact,350)}${submit('保存')}</form>`:''}`)
 }

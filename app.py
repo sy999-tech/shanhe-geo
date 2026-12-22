@@ -67,6 +67,9 @@ def init():
     """)
     if 'teacher' not in [row[1] for row in sql('pragma table_info(items)')]:
         sql("alter table items add column teacher text default ''")
+    if 'grade' not in [row[1] for row in sql('pragma table_info(items)')]:
+        sql("alter table items add column grade text default ''")
+    sql("update items set grade='' where grade!='' and folder not like '%/期末资料'")
     sql('create table if not exists revisions(id integer, public_id integer)')
     sql('insert into revisions select 1,1 where not exists(select 1 from revisions)')
     for table in ['items','settings','orders','posts','comments','marks','folders','users']:
@@ -238,13 +241,13 @@ def can_delete_item(x):
 def comments(t,i):
     return rows('select c.id,kind,body,created,u.alias author,c.owner=? mine from comments c join users u on c.owner=u.id where target=? and tid=? order by c.id desc',g.uid,t,i)
 def etag(x):
-    return hashlib.sha256(json.dumps([x[k] for k in ('title','folder','teacher','bio','description','link','code','status')]).encode()).hexdigest()
+    return hashlib.sha256(json.dumps([x[k] for k in ('title','folder','teacher','grade','bio','description','link','code','status')]).encode()).hexdigest()
 @app.get('/api/item/<int:i>')
 def detail(i):
     x=item(i)
     a=access(x)
     o=order_for(i)
-    return jsonify(id=i,canDelete=can_delete_item(x),original=etag(x) if x['owner']==g.uid or g.admin else None,description=x['description'],bio=x['bio'],link=x['link'] if a else None,code=x['code'] if a else None,access=a,order=dict(o) if o else None,comments=comments('item',i))
+    return jsonify(id=i,grade=x['grade'] if x['folder'].endswith('/期末资料') else '',canDelete=can_delete_item(x),original=etag(x) if x['owner']==g.uid or g.admin else None,description=x['description'],bio=x['bio'],link=x['link'] if a else None,code=x['code'] if a else None,access=a,order=dict(o) if o else None,comments=comments('item',i))
 from flask import redirect
 from urllib.parse import quote
 def bucket():
@@ -348,7 +351,7 @@ def folder():
     check(one('select 1 from folders where path=?',f),'请先选择有效目录',400)
     custom=field('custom',24,False)
     if custom:
-        check(f.startswith('学科课程/') and f.endswith('/其他资料') and re.fullmatch(r'[a-zA-Z0-9一-龥（）()· _+-]{1,24}',custom),'请选择课程下的其他资料，并填写不超过 24 字的类别',400)
+        check(f.endswith('/其他资料') and re.fullmatch(r'[a-zA-Z0-9一-龥（）()· _+-]{1,24}',custom),'请选择其他资料，并填写不超过 24 字的类别',400)
         parent=f.rsplit('/',1)[0]
         f=parent+'/'+custom
         check(one('select count(*) from folders where substr(path,1,?)=?',len(parent)+1,parent+'/')[0]<40 or one('select 1 from folders where path=?',f),'当前课程自定义类别过多，请联系管理员',400)
@@ -383,7 +386,7 @@ def upload():
             blob=offload(blob)
         sql('insert or ignore into folders values(?)',f)
         i=sql('insert into items(owner,title,folder,bio,description,price,ext,size,blob,link,code,qr) values(?,?,?,?,?,?,?,?,?,?,?,?)',g.uid,title,f,bio,desc,cents,ext,size,blob,link,code,q).lastrowid
-        sql('update items set teacher=? where id=?',field('teacher',70,False),i)
+        sql('update items set teacher=?,grade=? where id=?',field('teacher',70,False),field('grade',50,False) if f.endswith('/期末资料') else '',i)
         return done(id=i)
     except Exception:
         for k in [q,blob]:
@@ -399,6 +402,8 @@ def edit():
     t=field('title',250)
     if 'teacher' in request.form:sql('update items set teacher=? where id=?',field('teacher',70,False),x['id'])
     dest=folder()
+    if not dest.endswith('/期末资料'):sql("update items set grade='' where id=?",x['id'])
+    elif 'grade' in request.form:sql('update items set grade=? where id=?',field('grade',50,False),x['id'])
     sql('insert or ignore into folders values(?)',dest)
     sql('update items set title=?,folder=?,bio=?,description=? where id=?',t,dest,field('bio',500,False),field('description',1200,False),x['id'])
     if x['owner']==g.uid and one('select 1 from returns where item=?',x['id']):
@@ -499,7 +504,7 @@ def delete_item(i):
         check(request.form['original']==etag(x),'资料刚被修改，请重新打开详情核对后再删除。',409)
     # Preserve the unique source and row id to prevent re-import and id reuse.
     # Orders keep their references and amounts for reconciliation, never access.
-    sql("""update items set status='deleted',title='',folder='',teacher='',author='',bio='',description='',
+    sql("""update items set status='deleted',title='',folder='',teacher='',grade='',author='',bio='',description='',
            ext='',size=0,price=0,blob=null,link=null,code=null,qr=null,updated=unixepoch()
            where id=?""",i)
     sql("delete from comments where target='item' and tid=?",i)
@@ -553,6 +558,18 @@ def seed():
     check(int(one("select v from metadata where k='window'")[0])>time.time(),'导入期已结束')
     db().commit()
     mode=field('mode',12)
+    if mode=='profile':
+        contact=field('contact',350)
+        sql("insert or replace into metadata values('contact',?)",contact)
+        values=json.loads(field('grades',200000))
+        count=0
+        for digest,value in values.items():
+            check(re.fullmatch('[a-f0-9]{64}',digest) and isinstance(value,str) and len(value)<=50)
+            count+=sql("update items set grade=? where source=? and status!='deleted' and grade='' and folder like '%/期末资料'",value,'import:'+digest).rowcount
+        sql('update revisions set id=id+1')
+        return done(count=count)
+    if mode=='audit':
+        return done(items=rows("select source,status,size,grade!='' graded from items where source like 'import:%'"))
     if mode=='close':
         sql("update metadata set v='0' where k='window'")
         return done()
@@ -585,6 +602,16 @@ def seed():
     i=sql("insert into items(title,folder,author,source,ext,size,blob,teacher) values(?,?,?,?,?,?,?,?)",t,f,field('author',80),source,ext,size,blob,field('teacher',70,False)).lastrowid
     return done(id=i)
 
+@app.get('/api/contact')
+def contact():
+    x=one("select v from metadata where k='contact'")
+    return jsonify(contact=x[0] if x else '')
+@app.post('/api/contact')
+def save_contact():
+    check(g.admin)
+    sql("insert or replace into metadata values('contact',?)",field('contact',350,False))
+    sql('update revisions set id=id+1')
+    return done()
 from support import install
 install(app,globals())
 if __name__=='__main__':

@@ -249,3 +249,12 @@ footer button+button{margin-left:10px}
 
 .facets{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr) minmax(0,1fr) minmax(0,1fr) auto}
 @media(max-width:1000px){.facets{grid-template-columns:1fr 1fr}.facets button{grid-column:2;justify-self:end;min-height:24px}}
+
+.destination,.grade{background:var(--tint);border-radius:12px;padding:15px;gap:10px}
+#folderPicker label{font-weight:500;gap:4px;min-width:0}
+#folderPicker label:last-child:nth-child(odd){grid-column:1/-1}
+#folderTrail{color:var(--green)}
+.grade p{margin:5px 0}
+@media(max-width:650px){#folderPicker{grid-template-columns:1fr 1fr}#folderPicker label{min-width:0}}
+
+@media(max-width:540px){#folderPicker{grid-template-columns:1fr}#folderPicker label{display:grid;grid-template-columns:62px minmax(0,1fr);align-items:center}#folderPicker select{width:100%}#folderPicker select:last-child{grid-column:2!important}}

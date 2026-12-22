@@ -86,7 +86,7 @@ function shell(){
  root.innerHTML=`<header><div class="wrap top">${logo()}<nav>${names.map(n=>btn('page',n+(n==='我的空间'&&pending()?' · '+pending():''),n,n===page?'active':'')).join('')}</nav>
  <div class="actions">${btn('upload',ic('upload',17)+'上传资料','','primary')}${btn('account',esc([...S.user.alias][0]),'','avatar','账号与退出')}</div></div></header>
  <main class="wrap main">${S.settings.notice?`<p class="notice">${esc(S.settings.notice)}</p>`:''}<div id="view"></div></main>
- <footer class="wrap">${ic('mountain')}${esc(S.settings.brand)} · ${esc(S.settings.subtitle)}${btn('support','客服与反馈','','link')}${btn('donate','打赏开发者','','link')}${btn('about','资料使用说明','','link')}</footer>`
+ <footer class="wrap">${ic('mountain')}${esc(S.settings.brand)} · ${esc(S.settings.subtitle)}${btn('contact','开发者信息','','link')}${btn('support','客服与反馈','','link')}${btn('donate','打赏开发者','','link')}${btn('about','资料使用说明','','link')}</footer>`
  if(page==='资料库'||page==='我的空间')library()
  else if(page==='互助社区')community()
  else developer()
@@ -97,6 +97,7 @@ function band(title,sub,action=''){
 function search(){return `<div class="search">${ic('search',21)}<input type="search" id="query" value="${esc(q)}" aria-label="搜索" placeholder="${page==='互助社区'?'搜索社区需求':'搜索资料、课程、教师或作者'}">${btn('clear',ic('close',16),'','icon','清空搜索')}</div>`}
 const under=(f,p)=>!p||f===p||f.startsWith(p+'/')
 function children(p){
+ if(!p)return roots.filter(n=>S.folders.some(f=>under(f,n)))
  const start=p?p+'/':''
  return [...new Set(S.folders.filter(f=>f.startsWith(start)).map(f=>f.slice(start.length).split('/')[0]))]
 }
@@ -188,8 +189,8 @@ function developer(){
  $('#view').innerHTML=band('开发者工作台','调整站点外观与课程目录，核对本地资料。')+
  `<div class="admin"><section><h2>站点设置</h2><form data-form="settings">${fld('站名','brand',c.brand,8)}${fld('副标题','subtitle',c.subtitle,30)}<label>主题色<select name="theme">${opt(['松柏','海蓝','赭石'],c.theme)}</select></label>${area('站内公告','notice',c.notice,200)}${submit('保存更改')}</form></section>
  <section><h2>站点管理</h2><p>上传后直接发布。在资料详情中可以编辑、退回修改、下架或删除。</p>
- <div class="flex">${btn('support','客服反馈 · '+S.unread+' 待回复','','light')}${btn('donate','打赏设置','','light')}</div>
- ${S.bindKey?'<details><summary>首次绑定线上开发者</summary><p>仅在你自己的线上站点中使用。登录后点头像，选择绑定线上开发者，粘贴以下一次性绑定码。请勿分享。</p><input aria-label="绑定码" type="password" readonly value="'+esc(S.bindKey)+'"></details>':''}
+ <div class="flex">${btn('contact','开发者信息','','light')}${btn('support','客服反馈 · '+S.unread+' 待回复','','light')}${btn('donate','打赏设置','','light')}</div>
+ ${S.bindKey?btn('ownerLink','绑定线上开发者账号','','light'):''}
  ${a.length?btn('review','本地资料 '+ic('arrow'),'', 'light'):''}
  <h2>新建文件夹</h2><form data-form="folder"><label>所属栏目<select name="root">${opt(roots)}</select></label>
  ${fld('下级路径，用 / 分隔','foldername','',160,true,'例如　2024级/地理科学（优师计划）/专业核心课/气候学')}
@@ -206,15 +207,16 @@ function payments(){return `<div class="radios"><label><input type="radio" name=
  <label class="check"><input type="checkbox" name="rights" value="yes" required>我有权分享或出售此资料，已排除个人作业、隐私信息和未授权内容。</label>`}
 function write(x={},d={}){
  const editing=!!x.id
- const f=x.folder||S.folders.find(v=>under(v,path)&&(!group||v.split('/').at(-3)===group)&&(!course||v.split('/').at(-2)===course)&&(!kind||v.split('/').at(-1)===kind))||S.folders[0]
+ const f=x.folder||(S.folders.includes(path)?path:null)||S.folders.find(v=>under(v,path)&&(!group||v.split('/').at(-3)===group)&&(!course||v.split('/').at(-2)===course)&&(!kind||v.split('/').at(-1)===kind))||S.folders[0]
  dialog(editing?'编辑资料':'上传资料',`<form data-form="${editing?'edit':'upload'}" data-id="${x.id||''}">
  ${editing?'<input type="hidden" name="original" value="'+esc(d.original)+'">':''}
  ${fld('资料名称','title',x.title,250,true,'填写课程与资料主题')}
  ${fld('授课教师（选填）','teacher',x.teacher,70,false,'填写教师姓名，方便同学查找')}
- <fieldset><label>保存到</label><div id="folderPicker"></div><input type="hidden" id="folderValue" name="folder"><label id="customWrap" hidden>自定义类别（选填）<input name="custom" maxlength="24" placeholder="例如　实验指导、真题解析"></label></fieldset>
+ <fieldset class="destination"><h3>保存到</h3><div id="folderPicker"></div><small id="folderTrail"></small><input type="hidden" id="folderValue" name="folder"><label id="customWrap" hidden>自定义类别（选填）<input name="custom" maxlength="24" placeholder="例如　实验指导、真题解析"></label></fieldset>
  ${editing?'':`<div class="radios"><label><input type="radio" name="mode" checked value="file">本地文件</label><label><input type="radio" name="mode" value="link">网盘链接</label></div>
  <label id="filebox" class="drop">PPT、Word、PDF、图片、CSV、XLSX、GeoJSON 或地理数据 ZIP · 限 100 MB<input type="file" name="file" required accept=".ppt,.pptx,.doc,.docx,.pdf,.png,.jpg,.jpeg,.gif,.bmp,.webp,.tif,.tiff,.avif,.csv,.xlsx,.geojson,.zip"></label>`}
  ${!editing||x.ext==='网盘'&&x.mine?`<fieldset id="linkbox" ${editing?'':'hidden disabled'}>${fld('网盘链接','link',d.link,1500,true,'https://','url')}${fld('提取码（选填）','code',d.code,120,false)}<small>请及时更新失效链接，每隔 30 天会在站内提醒核对。</small></fieldset>`:''}
+ <div id="examGrade" hidden>${fld('期末资料成绩备注（选填，仅详情可见）','grade',d.grade,50,false,'例如　期末成绩 90 或综合成绩 92')}</div>
  ${area('资料说明（选填）','description',d.description)}${area('作者介绍（选填）','bio',d.bio,500)}
  ${editing?'':`${payments()}`}
  ${editing&&x.mine&&x.reason?`<div class="notice">退回原因　${esc(x.reason)}</div><label>价格（0 表示免费，收费 0.10 至 200 元）<input type="number" min="0" max="200" step="0.01" name="price" required value="${(x.price/100).toFixed(2)}"></label>`:''}
@@ -240,6 +242,7 @@ async function detail(i){
  else action=`<p>用微信扫描上传者的收款码，支付 <b>${money(x.price)}</b>，备注订单号 <b>${o.ref}</b>。</p><img class="qr" src="/qr/${i}" alt="上传者提供的微信收款码"><small>请核对收款人及金额。扫码直接付给上传者，平台不代收，需人工核实。</small>${btn('paid','我已付款，通知上传者',o.id+'|'+i,'primary')}`
  dialog(x.title,`${x.reason?'<p class="notice">已退回 · '+esc(x.reason)+'</p>':''}<small>${esc(x.folder.replaceAll('/',' › '))}</small>
  <div class="flex between"><p>${esc(x.author)} · ${day(x.created)} · ${money(x.price)}</p>${btn('mark',ic('mark')+(x.marked?'已收藏':'收藏'),i,'link '+(x.marked?'marked':''))}</div>
+ ${d.grade&&x.folder.endsWith('/期末资料')?'<div class="grade"><b>上传者成绩参考</b><p>'+esc(d.grade)+'</p><small>成绩由上传者提供，仅供参考。</small></div>':''}
  ${x.teacher?'<p>授课教师　'+esc(x.teacher)+'</p>':''}${d.description?'<p>'+esc(d.description)+'</p>':''}${d.bio?'<h3>作者介绍</h3><p>'+esc(d.bio)+'</p>':''}
  ${x.status==='private'?'<p class="notice">本地待核对。请检查内容与授权，确认不含作业和个人信息。</p>':''}
  ${x.ext==='网盘'?'<p class="hint">链接更新于 '+day(x.updated)+(stale(x)?'，请及时检查是否有效。':'。失效时请在下方报错。')+'</p>':''}
@@ -294,6 +297,7 @@ document.addEventListener('submit',async e=>{
  else if(a==='upload'||a==='edit'||a==='visibility')await detail(id||res.id)
  else if(a==='post')await post(res.id)
  else modal.close()
+ if(a==='register'||a==='login')await bindOnline()
  toast(({login:'已登录',register:'注册成功',password:'密码已修改',upload:'资料已发布',visibility:'资料已发布',post:'需求已发布',folder:'目录已建立',comment:'已发送'})[a]||'已保存')
  }catch(err){toast(err.message)}finally{b.disabled=false}
 })
@@ -316,13 +320,15 @@ document.addEventListener('click',async e=>{
  case 'clear':q='';$('#query').value='';$('#query').focus();page==='互助社区'?filterPosts():renderList();break
  case 'more':more+=30;renderList();break
  case 'refresh':await load();break
- case 'upload':write();break
- case 'edit':write(it(v),await api('item/'+v));break
+ case 'upload':S=await api('state');write();break
+ case 'edit':S=await api('state');write(it(v),await api('item/'+v));break
  case 'account':account();break
+ case 'contact':await showContact();break
  case 'support':await helpdesk();break
  case 'donate':await tip();break
  case 'clearTip':if(confirm('确认撤下打赏码？')){await api('tip',{clear:'yes'});await tip()}break
  case 'return':sendBack(v);break
+ case 'ownerLink':if(confirm('将在新窗口打开山河集线上站。请登录自己的账号并确认绑定。不要转发绑定链接。'))window.open('https://shanhe-geo-production.up.railway.app/#owner='+encodeURIComponent(S.bindKey),'_blank','noopener,noreferrer');break
  case 'claim':dialog('绑定线上开发者',`<form data-form="claim">${fld('本机开发者工作台提供的绑定码','key','',128,true,'','password')}${submit('绑定此账号')}</form>`);break
  case 'logout':await api('logout',{});modal.close();await load();break
  case 'plan':dialog('培养方案','<p>目前已收录北京师范大学（珠海校区）2023 级本科生培养方案 · 地理科学（优师计划）。共 9 组课程，92 个课程与模块。其他年级、公费师范和非师范方向单独管理。</p><a class="link" href="https://geo.bnuzh.edu.cn/jyjx/bksjy/zyjsrcpy/index.htm" target="_blank" rel="noreferrer">查看地理系专业概览 ↗</a>'+btn('planList','查看或上传培养方案','','primary'));break
@@ -356,7 +362,20 @@ document.addEventListener('click',async e=>{
  }
  }catch(err){toast(err.message)}finally{b.disabled=false}
 })
-load().catch(e=>{root.textContent='连接失败，请确认本地服务已启动并刷新页面。'})
+let ownerTicket=''
+if(location.hash.startsWith('#owner=')){
+ ownerTicket=decodeURIComponent(location.hash.slice(7))
+ history.replaceState(null,'',location.pathname)
+}
+async function bindOnline(){
+ if(!ownerTicket||!S?.user)return
+ const key=ownerTicket;ownerTicket=''
+ if(!S.claimable){toast(S.user.admin?'当前账号已是开发者':'此站已有开发者');return}
+ if(confirm('确认将当前账号「'+S.user.alias+'」绑定为唯一开发者？请仅在本人账号上确认。')){
+   await api('claim',{key});await load();toast('开发者账号已绑定')
+ }
+}
+load().then(bindOnline).catch(()=>{if(!S)root.textContent='站点正在连接中，请稍后刷新重试。'})
 
 // Poll a lightweight database revision. Never replace an unfinished submission.
 const banner=$('#connection')
@@ -384,7 +403,7 @@ async function synchronize(){
   const meta=await response.json()
   if(busy()||epoch!==before)return
   if(meta.release!==document.documentElement.dataset.release){
-   if(modal.open||dirty()){pendingUpdate=true;statusLine('新版本已就绪，完成填写并关闭窗口后将自动更新。');return}
+   if(modal.open||dirty()||ownerTicket){pendingUpdate=true;statusLine('新版本已就绪，完成填写并关闭窗口后将自动更新。');return}
    location.reload();return
   }
   const sameUser=meta.account===(S.user?.id||0)

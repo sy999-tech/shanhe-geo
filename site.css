@@ -569,3 +569,60 @@ dialog:has(#resourceForm){width:min(710px,94vw)}
  .actions .mail-count{top:-13px;right:-12px}
 }
 @media(max-width:375px){.actions .primary svg{display:none}.actions{gap:12px}.actions .primary{padding-inline:7px}.top .logo strong{font-size:20px}}
+
+/* Shared account balance, check-in and exchange */
+.point-shortcut{display:flex;flex-direction:column;align-items:stretch;gap:12px;margin-bottom:14px;background:var(--tint);border-radius:12px;padding:14px}
+.point-shortcut .balance-link{padding:0;font-size:15px;color:var(--green);gap:7px}
+.point-shortcut .balance-link:hover{text-decoration:underline;text-underline-offset:4px}
+.point-shortcut .primary,.wallet-top .primary{padding:7px 14px;min-height:36px;justify-content:center;white-space:nowrap;font-size:14px}
+.point-shortcut .primary:hover{background:var(--green);color:white}
+.checked-today{font-size:13px;font-weight:600;color:var(--green)}
+.wallet-top,.earn-list>div,.point-row,.redeem-choice,.earned-sales{display:flex;align-items:center;gap:14px;justify-content:space-between}
+.wallet-top{margin:16px 0 10px;padding:26px;border-radius:14px;background:var(--tint);color:var(--green);flex-wrap:wrap}
+.wallet-top strong{display:block;font-size:clamp(25px,3vw,35px);letter-spacing:-.04em;margin-top:4px}
+.earn-list>div,.point-row{padding:15px 0;border-bottom:1px solid var(--line)}
+.earn-list>div:first-child{border-top:1px solid var(--line)}
+.earn-list>div>div,.point-row>div:first-child{flex:1;min-width:0}
+.earn-list strong,.earned,.earned-sales b{color:var(--green)}
+.earn-list .link,.earn-list>div:first-child:after{width:48px;flex:none}
+.earn-list>div:first-child:after{content:''}
+.earn-list+.hint{margin:14px 0 32px}
+.point-row>div:last-child{text-align:right}
+.point-row small,.earn-list small{margin-top:4px}
+.spent{color:#93401e}
+.more-points{margin:20px auto;display:flex}
+.redeem-choice,.earned-sales{width:100%;padding:15px 18px;border-radius:10px;background:var(--paper);text-align:left;flex-wrap:wrap;gap:8px}
+.earned-sales{border:1px solid var(--line);margin:12px 0 16px}
+.earned-sales span{margin-right:auto}
+@media(max-width:840px){
+ .point-shortcut{width:100%;flex-direction:row;align-items:center;justify-content:space-between;padding:10px 14px;margin-bottom:6px}
+ .wallet-top{padding:18px}
+ .earn-list>div{gap:10px}
+}
+@media(max-width:460px){
+ .redeem-choice .light{width:100%}
+ .point-row small{font-size:13px}
+ .point-row>div:last-child{max-width:105px}
+}
+.earn-list>div:last-child:after{content:'';width:48px;flex:none}
+.matching-items{display:grid;gap:10px;border-top:1px solid var(--line);padding-top:16px}
+.matching-items .link{justify-self:start;text-align:left}
+
+/* Text emphasis controls and their plain-text editor */
+.writing{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0;text-align:left;font-size:13px}
+.pen-tools{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-weight:400}
+.pen-tools button{min-height:32px;padding:4px 9px;border-radius:6px;color:var(--dim);gap:6px}
+.pen-tools b{font-size:15px;font-family:Arial,sans-serif}
+.pen-tools [data-ink="2"] b{color:#b31c20;border-bottom:2px solid currentColor;line-height:1.1}
+.pen-tools button:hover,.pen-tools [aria-pressed=true]{color:var(--green);background:var(--tint)}
+.pen-tools [data-ink="2"][aria-pressed=true]{background:#fcebea;color:#9f2427}
+.pen-tools [data-ink="0"]{margin-left:auto}
+.ink-preview{border-left:3px solid var(--green);background:var(--bg);padding:10px 14px;border-radius:0 7px 7px 0;overflow-y:auto;max-height:180px}
+.ink-preview p,.modalbody .ink-preview p{margin:4px 0 0;white-space:pre-wrap;font-size:var(--body);font-weight:400;color:var(--ink);overflow-wrap:anywhere}
+.ink-red{color:#b01b20}
+.ink-bold{font-weight:800;color:inherit}
+.outgoing .bubble:has(.ink-red){background:var(--tint);color:var(--ink);border-color:var(--line)}
+.outgoing .bubble:has(.ink-red) .letter-order:hover{color:var(--green)}
+#composer .ink-preview{max-height:80px}
+#composer .pen-tools button{padding-block:2px}
+@media(max-width:480px){.pen-tools button{padding-inline:6px}#composer .writing{gap:2px}#composer .ink-preview{max-height:62px}}

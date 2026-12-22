@@ -44,7 +44,7 @@ if os.getenv('WORD_TEST_DIR'):
     for ext in ['doc','docx']:
         path=Path(os.environ['WORD_TEST_DIR'])/('input.'+ext)
         preview(upload(a,(io.BytesIO(path.read_bytes()),path.name)),2)
-other=upload(b,sample())
+other=upload(b,sample('JPEG'))
 def entries():return {x['id']:x for x in a.get('/api/bulk-pricing').get_json()['items']}
 def select(*ids):
     e=entries()

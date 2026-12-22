@@ -33,7 +33,7 @@ const btn=(a,label,v='',cls='plain',title='')=>`<button type="button" class="${c
 const submit=(s,icon='')=>`<button class="primary" type="submit">${s}${icon?ic(icon):''}</button>`
 const opt=(arr,val)=>arr.map(x=>`<option ${x===val?'selected':''}>${esc(x)}</option>`).join('')
 const fld=(label,name,value='',max=140,req=true,placeholder='',type='text')=>`<label>${label}<input type="${type}" name="${name}" value="${esc(value)}" maxlength="${max}" ${req?'required':''} placeholder="${esc(placeholder)}"></label>`
-const area=(label,name,value='',max=1200,req=false)=>`<label>${label}<textarea rows="3" maxlength="${max}" name="${name}" ${req?'required':''}>${esc(value)}</textarea></label>`
+const area=writing
 const logo=()=>`<div class="logo"><img width="42" height="42" src="/static/mark.svg" alt=""><strong>${esc(S.settings.brand)}</strong></div>`
 function toast(s){const t=$('#toast'); (modal.open?modal:document.body).append(t);t.textContent=s;t.classList.add('show');clearTimeout(timer);timer=setTimeout(()=>t.classList.remove('show'),3300)}
 modal.onclose=()=>{
@@ -78,7 +78,7 @@ function schedulePopup(){
     try{seen=localStorage.getItem(key)||seen}catch(e){}
     if(seen===message)return;
     popupVisible={key,message};
-    dialog('公告提醒',`<p class="popup-message">${esc(message)}</p><div class="flex">${btn('close','我知道了','','primary')}</div>`);
+    dialog('公告提醒',`<p class="popup-message">${richText(message)}</p><div class="flex">${btn('close','我知道了','','primary')}</div>`);
   },700);
 }
 modal.addEventListener('close',()=>{
@@ -223,7 +223,7 @@ function board(){
  <section aria-label="公告列表">
  ${news.map((n,i)=>`<article class="dispatch">
  <div class="dispatch-meta">${!i?'<b>最新公告</b>':'<span>往期公告</span>'}<time>${day(n.created)}</time></div>
- <h2>${esc(n.title)}</h2>${n.body?`<p>${esc(n.body)}</p>`:''}
+ <h2>${esc(n.title)}</h2>${n.body?`<p>${richText(n.body)}</p>`:''}
  <div class="dispatch-foot"><small>${esc(S.settings.brand)}${S.settings.credit?' · '+esc(S.settings.credit):''}</small>
  ${admin?`<div class="flex">${btn('editNews',ic('edit',15)+'编辑',n.id,'link')}${btn('removeNews','撤下',n.id,'link')}</div>`:''}</div>
  </article>`).join('')||empty('暂时没有公告')}
@@ -300,10 +300,10 @@ function homeTip(){
 function library(){
  const home=page==='资料库'
  if(!home&&!tab)tab=S.items.some(x=>x.reason&&x.mine)?'我的上传':'我的收藏'
- const mine=['我的收藏','我的上传','我的订单','收款核实','我的需求','信息']
+ const mine=['我的收藏','我的上传','我的订单','收款核实','我的需求','信息','我的积分']
  $('#view').innerHTML=band(home?'地理资料库':S.user.alias,home?S.settings.subtitle:`${S.user.admin?'开发者':'成员'} · ${S.items.filter(x=>x.mine).length} 份上传，${S.items.filter(x=>x.marked).length} 份收藏`,home?search()+homeTip():btn('account',ic('user')+'账号设置','','light'))+
- `<div class="layout"><aside><h3>${home?'资料目录':'我的空间'}</h3>
- ${home?[['','全部资料','grid'],...roots.map((s,i)=>[s,s,['book','map','files'][i]])].map(([v,n,icon])=>btn('path',ic(icon)+n+'<small>'+S.items.filter(x=>under(x.folder,v)&&x.status!=='hidden').length+'</small>',v,(!v&&!path||v&&under(path,v))?'active':'')).join(''):mine.map((n,i)=>btn('tab',ic(['mark','upload','files','shield','chat','chat'][i])+n+(i===5?badge(S.mail.unread):'')+(i===3&&pendingReceipts()?' ('+pendingReceipts()+')':''),n,i===5?'mail-entry':n===tab?'active':'')).join('')}
+ `<div class="layout"><aside>${tab==="我的积分"&&!home?"":pointShortcut()}<h3>${home?'资料目录':'我的空间'}</h3>
+ ${home?[['','全部资料','grid'],...roots.map((s,i)=>[s,s,['book','map','files'][i]])].map(([v,n,icon])=>btn('path',ic(icon)+n+'<small>'+S.items.filter(x=>under(x.folder,v)&&x.status!=='hidden').length+'</small>',v,(!v&&!path||v&&under(path,v))?'active':'')).join(''):mine.map((n,i)=>btn('tab',ic(['mark','upload','files','shield','chat','chat','compass'][i])+n+(i===5?badge(S.mail.unread):'')+(i===3&&pendingReceipts()?' ('+pendingReceipts()+')':''),n,i===5?'mail-entry':n===tab?'active':'')).join('')}
  ${home?`<div class="sidebottom">${btn('plan',ic('compass')+'培养方案'+ic('more',14))}${btn('about',ic('shield')+'分享须知'+ic('more',14))}</div>`:''}</aside>
  <section class="results" id="results"></section></div>`
  renderList()
@@ -346,6 +346,7 @@ function schoolForm(folder,initial){
 
 function renderList(){
  const el=$('#results'),home=page==='资料库'
+ if(!home&&tab==='我的积分'){wallet(el);return}
  if(!home&&tab==='我的需求'){el.innerHTML=postList(S.posts.filter(p=>p.mine));return}
  if(!home&&['我的订单','收款核实'].includes(tab)){el.innerHTML=orders();return}
  const parts=path?path.split('/'):[]
@@ -418,15 +419,15 @@ const stale=x=>x.ext==='网盘'&&Date.now()/1000-x.updated>2592000
 function row(x){
  const typ=x.ext,category=typ==='PDF'?'red':typ.startsWith('PPT')?'orange':typ.startsWith('DOC')?'blue':'green'
  const info=[schoolInfo(x)||x.audience,x.cohort,x.folder.split('/').slice(-2).join(' / '),!x.materialYear&&x.teacher?'授课教师 '+x.teacher:'',byline(x),typ,size(x.size)].filter(Boolean).join('　·　')
- return `<article class="row">${btn('item',`<span class="fileicon ${category}">${ic(['网盘','官网'].includes(typ)?'link':'files',23)}</span><span class="meta"><b>${esc(x.displayTitle)}</b><small>${esc(info)}</small>${x.reason?'<em>已退回 · '+esc(x.reason)+'</em>':x.status!=='public'?'<em>'+(x.status==='private'?'仅开发者可见 · 待核对':'已下架')+'</em>':''}${stale(x)?'<em>请核对链接有效期</em>':''}${x.errors?'<em>有报错</em>':''}</span><span class="count">${ic('chat',16)}${x.comments}</span><strong class="price ${x.price?'paid':''}">${money(x.price)}</strong>`,x.id,'file')}${btn('mark',ic('mark'),x.id,'icon '+(x.marked?'marked':''),x.marked?'取消收藏':'收藏')}</article>`
+ return `<article class="row">${btn('item',`<span class="fileicon ${category}">${ic(['网盘','官网'].includes(typ)?'link':'files',23)}</span><span class="meta"><b>${esc(x.displayTitle)}</b><small>${esc(info)}</small>${x.reason?'<em>已退回 · '+richText(x.reason)+'</em>':x.status!=='public'?'<em>'+(x.status==='private'?'仅开发者可见 · 待核对':'已下架')+'</em>':''}${stale(x)?'<em>请核对链接有效期</em>':''}${x.errors?'<em>有报错</em>':''}</span><span class="count">${ic('chat',16)}${x.comments}</span><strong class="price ${x.price?'paid':''}">${money(x.price)}</strong>`,x.id,'file')}${btn('mark',ic('mark'),x.id,'icon '+(x.marked?'marked':''),x.marked?'取消收藏':'收藏')}</article>`
 }
 function community(){
  $('#view').innerHTML=band('互助社区','发布资料需求，也可以给同学提供线索。',search())+`<div class="flex between section"><h2>资料需求</h2>${btn('postNew',ic('plus')+'发布需求','','primary')}</div><div id="posts"></div>`
  filterPosts()
 }
-function filterPosts(){$('#posts').innerHTML=postList(S.posts.filter(p=>(p.title+p.author+p.body).toLowerCase().includes(q.toLowerCase().trim())))}
+function filterPosts(){$('#posts').innerHTML=postList(S.posts.filter(p=>(p.title+p.author+plainText(p.body)).toLowerCase().includes(q.toLowerCase().trim())))}
 function postList(a){
- return a.map(p=>`<article class="entry">${btn('post',esc(p.title),p.id,'title')}<p>${esc(p.body.slice(0,180))}</p><small>${p.solved?'已解决':'寻找中'} · ${memberLink(p.owner,p.author)} · ${day(p.created)} · ${p.comments} 条回复</small></article>`).join('')||empty(q?'没有找到相关需求。':'还没有需求，在这里说说你要找的资料。',btn('postNew','发布需求','','link'))
+ return a.map(p=>`<article class="entry">${btn('post',esc(p.title),p.id,'title')}<p>${richText(p.body,180)}</p><small>${p.solved?'已解决':'寻找中'} · ${memberLink(p.owner,p.author)} · ${day(p.created)} · ${p.comments} 条回复</small></article>`).join('')||empty(q?'没有找到相关需求。':'还没有需求，在这里说说你要找的资料。',btn('postNew','发布需求','','link'))
 }
 function developer(){
  if(!S.user.admin)return
@@ -434,7 +435,7 @@ function developer(){
  $('#view').innerHTML=band('开发者工作台','调整站点外观与课程目录，管理资料与价格。',btn('bulkPricing','批量定价','','primary'))+
  `${memberSummaryBar()}<div class="admin"><section><h2>站点设置</h2><button type="button" class="light" data-recovery="review">密码找回申请</button><form data-form="settings">${fld('站名','brand',c.brand,8)}${fld('副标题','subtitle',c.subtitle,30)}<label>主题色<select name="theme">${opt(['松柏','海蓝','赭石'],c.theme)}</select></label>${boardLink('管理公告栏')+area('弹窗提醒（留空关闭）','popup_notice',c.popup_notice||'',500)}${submit('保存更改')}</form></section>
  <section><h2>站点管理</h2><p>上传后直接发布。在资料详情中可以编辑、退回修改、下架或删除。</p>
- <div class="flex">${btn('contact','开发者信息','','light')}${btn('support','客服反馈 · '+S.unread+' 待回复','','light')}${btn('donate','打赏设置','','light')}${btn('backupInfo','数据备份','','light')}</div>
+ <div class="flex">${btn('contact','开发者信息','','light')}${btn('support','客服反馈 · '+S.unread+' 待回复','','light')}${btn('donate','打赏设置','','light')}${btn('backupInfo','数据备份','','light')+btn('duplicates','资料查重','','light')}</div>
  ${S.bindKey?btn('ownerLink','绑定线上开发者账号','','light'):''}
  ${a.length?btn('review','本地资料 '+ic('arrow'),'', 'light'):''}
  <h2>新增课程</h2><form data-form="course">
@@ -453,7 +454,7 @@ function developer(){
 }
 function review(){dialog('核对本地资料',`<p class="hint">尚未对其他账号开放。请核对文件内容和分享权限。</p>${S.items.filter(x=>x.status==='private').map(row).join('')||empty('没有待核对资料。')}`)}
 function account(){
- dialog('账号设置',`<h2>${esc(S.user.alias)}</h2>${reminderControl()}<p>${S.user.admin?'开发者 · 可修改站点与管理资料':'普通成员 · 仅昵称对其他用户可见'}</p><form class="profile-name" data-form="nickname">${fld('公开昵称','alias',S.user.alias,24)}<small>昵称显示在评论、社区和订单中。请勿填写学号。修改昵称不影响登录和微信收款设置。</small>${submit('保存昵称')}</form><hr><form data-form="password">${fld('原密码','old','',128,true,'','password')}${fld('新密码','password','',128,true,'至少 8 位字符','password')}${submit('修改密码')}</form><p class="hint">修改密码后原恢复码失效，请重新生成并保存。</p><button type="button" class="link" data-recovery="bind">生成恢复码</button><hr>${S.claimable?btn('claim','绑定线上开发者','','link'):''}${btn('support','客服与问题反馈','','link')}${btn('donate','打赏开发者','','link')}${btn('receiptBook','我的收款码','','light')}${btn('logout',ic('exit')+'退出登录','','link')}`)
+ dialog('账号设置',`<h2>${esc(S.user.alias)}</h2>${reminderControl()}${btn('wallet',ic('compass')+'我的积分 · '+pointsText(S.points.balance),'','light')}<p>${S.user.admin?'开发者 · 可修改站点与管理资料':'普通成员 · 仅昵称对其他用户可见'}</p><form class="profile-name" data-form="nickname">${fld('公开昵称','alias',S.user.alias,24)}<small>昵称显示在评论、社区和订单中。请勿填写学号。修改昵称不影响登录和微信收款设置。</small>${submit('保存昵称')}</form><hr><form data-form="password">${fld('原密码','old','',128,true,'','password')}${fld('新密码','password','',128,true,'至少 8 位字符','password')}${submit('修改密码')}</form><p class="hint">修改密码后原恢复码失效，请重新生成并保存。</p><button type="button" class="link" data-recovery="bind">生成恢复码</button><hr>${S.claimable?btn('claim','绑定线上开发者','','link'):''}${btn('support','客服与问题反馈','','link')}${btn('donate','打赏开发者','','link')}${btn('receiptBook','我的收款码','','light')}${btn('logout',ic('exit')+'退出登录','','link')}`)
 }
 function newReceipt(){
  return `<label>微信收款码图片 · 限 5 MB<input type="file" required name="qr" accept="image/png,image/jpeg,image/webp"></label>
@@ -521,6 +522,7 @@ function payments(x={}){
  return `<section class="sale">
  <div class="flex between"><h3>分享方式</h3><div class="radios"><label><input type="radio" name="charge" ${paid?'':'checked'} value="free">免费共享</label><label><input name="charge" type="radio" ${paid?'checked':''} value="paid">收费资料</label></div></div>
  <fieldset id="paybox" ${paid?'':'hidden disabled'}>
+ <small>买家也可使用积分兑换。每 1 元对应 100 积分，每笔兑换你固定获得 1 积分，不能提现。</small>
  <small>在「我的空间 → 收款核实」可为收款码设置截图自动解锁。未开启或识别未通过时，需核对微信账单后手动开放。</small>
  <label>价格（元）<input type="number" name="price" min="0.10" max="200" step="0.01" required placeholder="0.10 至 200.00" value="${paid?(x.price/100).toFixed(2):''}"></label>
  <label>微信收款码<select name="qrChoice">${options.map(r=>`<option value="${esc(r.value)}" data-image="${esc(r.url||'')}">${esc(r.label)}</option>`).join('')}</select></label>
@@ -643,7 +645,7 @@ function write(x={},d={}){
  const targetYear=editing?x.cohort:year
  dialog(editing?'编辑资料':'上传资料',`<form id="resourceForm" data-form="${editing?'edit':'upload'}" data-id="${x.id||''}">
  ${editing?'<input type="hidden" name="original" value="'+esc(d.original)+'">':''}
- ${editing&&x.mine&&x.reason?`<div class="notice">退回原因　${esc(x.reason)}</div>`:''}
+ ${editing&&x.mine&&x.reason?`<div class="notice">退回原因　${richText(x.reason)}</div>`:''}
  ${uploadFields(x,targetYear)}
  <fieldset id="resourceContent" hidden disabled>
  ${editing?'':`<div class="radios"><label><input type="radio" name="mode" checked value="file">本地文件</label><label><input type="radio" name="mode" value="link">网盘链接</label></div>
@@ -652,6 +654,7 @@ function write(x={},d={}){
  <div id="examGrade" hidden>${fld('期末资料成绩备注（选填，仅详情可见）','grade',d.grade,50,false,'例如　期末成绩 90 或综合成绩 92')}</div>
  ${area('资料说明（选填）','description',d.description)}${area('作者介绍（选填）','bio',d.bio,500)}
  ${!editing||x.mine||(S.user.admin&&!x.owner)?payments(x):''}
+ ${editing?'':'<small>公开上传可得 5 积分，站内相同文件或链接无法重复发布。</small>'}
  ${submit(editing?(x.reason&&x.mine?'修改并重新发布':'保存修改'):'发布资料',editing?'':'upload')}</fieldset></form>`)
  const form=$('#resourceForm')
  form.addEventListener('input',updateNameSample)
@@ -660,9 +663,10 @@ function write(x={},d={}){
 }
 function discuss(t,id,arr){
  return `<hr><h3>${t==='post'?'回复':'评论与报错'} · ${arr.length}</h3>${S.user.guest?'':`<form data-form="comment" data-id="${id}" data-target="${t}">
- <textarea name="body" aria-label="留言" required maxlength="1200" rows="3" placeholder="${t==='post'?'分享线索或回复需求':'留下使用反馈，或说明需要更正的位置'}"></textarea>
+ ${t==='post'&&!S.posts.find(p=>p.id==id)?.mine?'<small>回答他人的问题可得 0.5 积分，每个问题限一次。</small>':''}
+ ${writing('留言','body','',1200,true,t==='post'?'分享线索或回复需求':'留下使用反馈，或说明需要更正的位置',3,false)}
  <div class="flex between">${t==='post'?'':`<select name="kind" aria-label="留言类型">${opt(['评论','报错','链接失效'])}</select>`}${submit('发送')}</div></form>`}
- ${arr.map(c=>`<div class="comment"><small>${memberLink(c.owner,c.author)} · ${day(c.created)} · ${esc(c.kind)}</small>${c.mine||S.user.admin?btn('delete','删除',t+'|'+id+'|'+c.id,'link'):''}<p>${esc(c.body)}</p></div>`).join('')}`
+ ${arr.map(c=>`<div class="comment"><small>${memberLink(c.owner,c.author)} · ${day(c.created)} · ${esc(c.kind)}</small>${c.mine||S.user.admin?btn('delete','删除',t+'|'+id+'|'+c.id,'link'):''}<p>${richText(c.body)}</p></div>`).join('')}`
 }
 async function detail(i){
  const x=it(i)
@@ -676,11 +680,15 @@ async function detail(i){
  else if(!o)action=btn('order',ic('lock')+'微信扫码获取 · '+money(x.price),i,'primary')
  else if(o.status==='paid')action=`<p>订单 ${o.ref} 正等待上传者核实，请勿重复付款。</p>`+btn('paymentRecord','查看付款记录',o.id,'light')+btn('item','刷新状态',i,'link')
  else action=proofCheckout(x,o,d.proofEnabled)
- dialog(x.displayTitle,`${x.reason?'<p class="notice">已退回 · '+esc(x.reason)+'</p>':''}<small>${esc(x.folder.replaceAll('/',' › '))}</small>
+ if(!S.user.guest&&!d.access&&!d.checkoutPaused&&(!o||o.status==='open')){
+  const choice=redemptionChoice(x,o)
+  action=o?action+choice:choice+action
+ }
+ dialog(x.displayTitle,`${x.reason?'<p class="notice">已退回 · '+richText(x.reason)+'</p>':''}<small>${esc(x.folder.replaceAll('/',' › '))}</small>
  <div class="flex between"><p>${memberLink(x.owner,byline(x))} · 发布于 ${day(x.created)} · ${money(x.price)}</p>${btn('mark',ic('mark')+(x.marked?'已收藏':'收藏'),i,'link '+(x.marked?'marked':''))}</div>
  ${d.grade&&x.folder.endsWith('/期末资料')?'<div class="grade"><b>上传者成绩参考</b><p>'+esc(d.grade)+'</p><small>成绩由上传者提供，仅供参考。</small></div>':''}
  ${x.audience?'<p>适用学段　'+esc(x.audience)+'</p>':''}
- ${schoolInfo(x)?'<p class="school-detail">'+esc(schoolInfo(x))+'</p>':x.cohort?'<p>适用年级　'+esc(x.cohort)+'</p>':''}${x.teacher?'<p>授课教师　'+esc(x.teacher)+'</p>':''}${d.description?'<p>'+esc(d.description)+'</p>':''}${d.bio?'<h3>作者介绍</h3><p>'+esc(d.bio)+'</p>':''}
+ ${schoolInfo(x)?'<p class="school-detail">'+esc(schoolInfo(x))+'</p>':x.cohort?'<p>适用年级　'+esc(x.cohort)+'</p>':''}${x.teacher?'<p>授课教师　'+esc(x.teacher)+'</p>':''}${d.description?'<p>'+richText(d.description)+'</p>':''}${d.bio?'<h3>作者介绍</h3><p>'+richText(d.bio)+'</p>':''}
  ${x.status==='private'?'<p class="notice">本地待核对。请检查内容与授权，确认不含作业和个人信息。</p>':''}
  ${x.ext==='网盘'?'<p class="hint">链接更新于 '+day(x.updated)+(stale(x)?'，请及时检查是否有效。':'。失效时请在下方报错。')+'</p>':''}
  <div class="access">${d.access&&['PDF','DOC','DOCX','JPG','JPEG','GIF','PNG','AVIF','WEBP','BMP','TIF','TIFF'].includes(x.ext)?btn('previewPDF',ic('eye',17)+(['PDF','DOC','DOCX'].includes(x.ext)?'站内预览 · 仅前两页':'预览图片 · 最多两页'),i,'light')+'<div id="pdfReader" hidden aria-live="polite"></div>':''}${action}</div>
@@ -691,7 +699,7 @@ async function detail(i){
 async function post(i){
  const p=S.posts.find(p=>p.id==i)
  const d=await api('post/'+i)
- dialog(p.title,`<small>${memberLink(p.owner,p.author)} · ${day(p.created)} · ${p.solved?'已解决':'寻找中'}</small><p>${esc(p.body)}</p>
+ dialog(p.title,`<small>${memberLink(p.owner,p.author)} · ${day(p.created)} · ${p.solved?'已解决':'寻找中'}</small><p>${richText(p.body)}</p>
  ${p.mine||S.user.admin?'<div class="flex">'+btn('solve',p.solved?'重新开放':'标为已解决',i,'link')+btn('delete','删除需求','post|'+i,'link')+'</div>':''}
  ${discuss('post',i,d.comments)}`)
  modal.dataset.target='post';modal.dataset.id=i
@@ -749,6 +757,7 @@ document.addEventListener('submit',async e=>{
  else if(a==='post')await post(res.id)
  else modal.close()
  if(a==='register'||a==='login'){await bindOnline();rightsReminder();if(modal.open)return}
+ if(res.reward){toast((a==='upload'?'资料已发布':'已回复')+'，获得 '+pointsText(res.reward));return}
  if(a==='bulk-pricing'){toast('已更新 '+res.changed+' 份资料，另有 '+(res.total-res.changed)+' 份设置未变');return}
  toast(({login:'已登录',register:'注册成功',password:'密码已修改',upload:'资料已发布',visibility:'资料已发布',post:'需求已发布',folder:'目录已建立',course:'课程已添加，目录已同步',announcement:'公告已保存',comment:'已发送'})[a]||'已保存')
  }catch(err){toast(err.message)}finally{b.disabled=false;if(a==='proof')b.textContent=data.has('follow')?'提交补缴凭证':'提交付款截图'}
@@ -840,6 +849,16 @@ document.addEventListener('click',async e=>{
  case 'item':await detail(v);break
  case 'review':review();break
  case 'mark':await api('mark',{id:v});await load();if(modal.open){if($('.modalhead h2').textContent==='核对本地资料')review();else await detail(v)}break
+ case 'duplicates':await duplicateReport();break
+ case 'wallet':openWallet();break
+ case 'morePoints':await pointHistory(v);break
+ case 'checkin':{
+  const r=await api('checkin',{})
+  await load()
+  toast(r.reward?'签到成功，获得 0.5 积分':'今天已经签到过了')
+  break
+ }
+ case 'redeem':await redeemItem(v);break
  case 'order':await api(a,{id:v,price:it(v).price});await load();await detail(v);break
  case 'proofSettings':await proofSettings();break
  case 'paymentRecord':await paymentRecord(v);break
@@ -849,8 +868,8 @@ document.addEventListener('click',async e=>{
  case 'removeItem':{
  const [id,original]=v.split('|'),x=it(id)
  if(!x)break
- const warning=x.price?'\\n已购买者也会立即失去站内访问权。订单仅供对账，不会自动退款。请先处理待核实款项。如需保留买家访问，请改用下架。':''
- if(confirm('确认永久删除《'+x.title+'》？\\n平台资料、评论和收藏将一并删除，无法恢复。电脑和网盘中的原件不受影响。'+warning)){
+ const warning=x.price?'\\n已购买者也会立即失去站内访问权。积分兑换将自动退回买家积分，微信付款不会自动退款。请先处理待核实款项。如需保留买家访问，请改用下架。':''
+ if(confirm('确认永久删除《'+x.title+'》？\\n平台资料、评论和收藏将一并删除，无法恢复。电脑和网盘中的原件不受影响。该作品的上传和兑换奖励将收回。'+warning)){
    await api('delete',{target:'item',id,original,confirm:'yes'})
    modal.close();await load();toast('资料已删除')
  }
@@ -859,7 +878,7 @@ document.addEventListener('click',async e=>{
  const x=it(v)
  if(x.status==='private'){
   dialog('发布本地资料',`<h3>${esc(x.title)}</h3><p>发布后平台会保存独立副本。请确认你已核对文件内容，并拥有相应的分享或销售授权。</p><form data-form="visibility" data-id="${v}">${payments()}${submit('确认发布')}</form>`)
- }else if(confirm(x.status==='public'?'下架后不再接受新订单，已解锁的买家仍可访问。':'确认重新上架？')){await api(a,{id:v});modal.close();await load();toast('资料状态已更新')}
+ }else if(confirm(x.status==='public'?'下架后不再接受新订单，已解锁的买家仍可访问。该作品奖励会暂时扣回，重新上架后恢复。':'确认重新上架？')){await api(a,{id:v});modal.close();await load();toast('资料状态已更新')}
  break}
  case 'postNew':dialog('发布需求',`<form data-form="post">${fld('标题','title','',100,true,'你需要什么地理资料？')}${area('具体需求','body','',1600,true)}${submit('发布需求')}</form>`);break
  case 'post':await post(v);break
@@ -925,7 +944,7 @@ async function synchronize(){
    updateUnread(meta.mail)
    if(page==='信息')await refreshInbox()
   }
-  if(sameUser&&meta.revision===S.revision&&!pendingUpdate){statusLine('');return}
+  if(sameUser&&meta.revision===S.revision&&(!S.points||S.points.day===meta.pointDay)&&!pendingUpdate){statusLine('');return}
   if(!sameUser){
    modal.close();reg=false;page='资料库';reset();pendingUpdate=false
    await load();rightsReminder();statusLine('');return

@@ -4,8 +4,8 @@ async function helpdesk(){
  dialog('客服与问题反馈',`<p>${sole}</p><small>仅你和开发者可见。请勿填写密码、付款码等敏感信息。</small>
  <form data-form="tickets">${area('反馈内容','body','',1500,true)}${submit('发送反馈')}</form>
  <hr><h3>${S.user.admin?'全部反馈':'我的反馈'}</h3>
- ${result.list.map(x=>`<div class="comment"><small>${esc(x.alias)} · ${day(x.created)} · ${x.reply?'已回复':'待回复'}</small><p>${esc(x.body)}</p>
- ${x.reply?'<div class="notice">开发者回复<br>'+esc(x.reply)+'</div>':''}
+ ${result.list.map(x=>`<div class="comment"><small>${esc(x.alias)} · ${day(x.created)} · ${x.reply?'已回复':'待回复'}</small><p>${richText(x.body)}</p>
+ ${x.reply?'<div class="notice">开发者回复<br>'+richText(x.reply)+'</div>':''}
  ${S.user.admin?`<form data-form="reply" data-id="${x.id}">${area('回复','reply',x.reply,1500,true)}${submit('发送回复')}</form>`:''}</div>`).join('')||'<small>暂无反馈</small>'}`)
 }
 async function tip(){
@@ -101,6 +101,6 @@ function folderPicker(f,initial={}){
 
 async function showContact(){
  const {contact}=await api('contact')
- dialog('开发者信息',`<p>${esc(contact)||'暂未设置联系方式'}</p><p class="notice">${sole}</p>${btn('support','提交问题反馈','','link')}
+ dialog('开发者信息',`<p>${richText(contact)||'暂未设置联系方式'}</p><p class="notice">${sole}</p>${btn('support','提交问题反馈','','link')}
  ${S.user.admin?`<form data-form="contact">${area('编辑联系信息（仅登录后可见）','contact',contact,350)}${submit('保存')}</form>`:''}`)
 }

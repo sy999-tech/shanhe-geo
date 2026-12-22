@@ -39,15 +39,15 @@ function mailTime(t){
 function drawThreads(){
  if(!$('#threads'))return
  const q=$('#mail-search').value.trim().toLowerCase()
- $('#threads').innerHTML=threads.filter(t=>(t.alias+t.body).toLowerCase().includes(q)).map(t=>
- btn('chat',`${initials(t.alias)}<span class="thread-info"><b>${esc(t.alias)}</b><small>${t.oid?'[订单] ':''}${t.sender===mailOwner?'我 · ':''}${esc(t.body)}</small></span><span class="mail-tail"><small>${mailTime(t.created)}</small>${badge(t.unread)}</span>`,t.id,'thread-row'+(t.id===peer?' current':''))).join('')||
+ $('#threads').innerHTML=threads.filter(t=>(t.alias+plainText(t.body)).toLowerCase().includes(q)).map(t=>
+ btn('chat',`${initials(t.alias)}<span class="thread-info"><b>${esc(t.alias)}</b><small>${t.oid?'[订单] ':''}${t.sender===mailOwner?'我 · ':''}${esc(plainText(t.body))}</small></span><span class="mail-tail"><small>${mailTime(t.created)}</small>${badge(t.unread)}</span>`,t.id,'thread-row'+(t.id===peer?' current':''))).join('')||
  `<p class="hint">${q?'没有匹配的会话':'还没有私信。点击用户昵称即可发起私聊。'}</p>`
 }
 function bubble(m){
  const mine=m.sender===mailOwner,order=m.oid&&S.orders.find(x=>x.id===m.oid)
  const pay=order&&!order.seller&&order.followState==='due'
  return `<div class="bubble-row ${mine?'outgoing':''}" data-mid="${m.id}">
- <div class="bubble">${order?btn(pay?'repay':'paymentRecord',ic('files',16)+esc(order.ref)+(pay?' · 去补缴':' · 订单详情'),order.id,'letter-order'):''}<p>${esc(m.body)}</p></div>
+ <div class="bubble">${order?btn(pay?'repay':'paymentRecord',ic('files',16)+esc(order.ref)+(pay?' · 去补缴':' · 订单详情'),order.id,'letter-order'):''}<p>${richText(m.body)}</p></div>
  <small>${new Date(m.created*1000).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})}</small></div>`
 }
 function olderButton(data){
@@ -66,11 +66,11 @@ function drawThread(data,force){
   ${btn('profile','个人资料',u.id,'link')}</div>
   <div id="letters" role="log" aria-label="聊天记录">${olderButton(data)}</div>
   ${u.suspended?'<p class="hint">对方账号当前不可用</p>':`<form id="composer" data-form="message" data-id="${u.id}">
-  <textarea name="body" aria-label="私信内容" maxlength="1200" rows="2" required placeholder="给 ${esc(u.alias)} 发信息…">${esc(drafts[u.id]||'')}</textarea>
+  ${writing('私信内容','body',drafts[u.id]||'',1200,true,'给 '+u.alias+' 发信息…',2,false)}
   <div class="flex between"><small>Enter 发送 · Shift + Enter 换行</small>${submit('发送','arrow')}</div></form>`}`
   const input=$('#composer textarea')
   if(input){
-   input.oninput=()=>{drafts[u.id]=input.value}
+   input.oninput=()=>{drafts[u.id]=encodedText(input)}
    input.onkeydown=e=>{
     if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&innerWidth>720){
      e.preventDefault()
@@ -134,7 +134,7 @@ async function sendLetter(form,data){
  try{
   await api('message',data)
   if(owner!==mailOwner)return
-  delete drafts[uid];input.value=''
+  delete drafts[uid];input.value='';paintPreview(input)
   if(page==='信息'&&uid===peer){await refreshInbox(true);input.focus()}
  }finally{input.readOnly=false}
 }
@@ -198,7 +198,7 @@ function repayment(){
  ${due.length>1?`<label>选择待核对订单<select id="due-switch">${due.map(d=>`<option value="${d.id}" ${d.id===o.id?'selected':''}>${esc(d.title)} · ${esc(d.ref)}</option>`).join('')}</select></label>`:''}
  <div class="repay-grid"><section><h3>${esc(o.title)}</h3><p class="hint">订单 ${esc(o.ref)} · ${money(o.amount)}</p>
  <div class="flex">${memberLink(o.sellerId,o.sellerName)}${btn('chat','私聊收款人',o.sellerId,'link')}</div>
- <p class="follow-note">${esc(o.followNote)}</p>${btn('paymentRecord','查看原付款记录',o.id,'link')}
+ <p class="follow-note">${richText(o.followNote)}</p>${btn('paymentRecord','查看原付款记录',o.id,'link')}
  </section><section><h3>先检查微信账单</h3><p>已扣款请直接补交账单详情，或私聊收款人。请勿向私信中的其他收款码转账。</p>
  ${o.payable?`<details class="repay-code"><summary>确认未扣款，展开原订单收款码</summary>
  <p>扫码支付 ${money(o.amount)}，备注 ${esc(o.ref)}</p><img class="qr" src="/qr/${o.item}?ref=${esc(o.ref)}" alt="原订单微信收款码"></details>

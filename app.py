@@ -1,5 +1,5 @@
 """山河集 · local-first geography library."""
-import members, continuity, proofs, messages
+import members, continuity, proofs, messages, points
 import os, sys, hashlib, sqlite3, json, re, time, secrets, shutil, zipfile, warnings
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -47,7 +47,7 @@ def revision():
 BACKEND=hashlib.sha256(Path(__file__).read_bytes()+(BASE/'members.py').read_bytes()).hexdigest()
 def release():
     version=hashlib.sha256(BACKEND.encode())
-    for name in ('messages.py','static/messages.js','proofs.py','static/checkout.js','preview_pdf.py','index.html','static/site.css','static/site.js','static/members.js','static/pay-reminder.js','static/support.js','static/recovery-ui.js','static/mark.svg','static/atlas.png'):
+    for name in ('static/format.js','points.py','static/points.js','messages.py','static/messages.js','proofs.py','static/checkout.js','preview_pdf.py','index.html','static/site.css','static/site.js','static/members.js','static/pay-reminder.js','static/support.js','static/recovery-ui.js','static/mark.svg','static/atlas.png'):
         stat=(BASE/name).stat()
         version.update(f'{stat.st_size}-{stat.st_mtime_ns}'.encode())
     return version.hexdigest()[:20]
@@ -264,6 +264,7 @@ def init():
         sql('update items set qr=? where id=?', 'saved:'+str(rid), x['id'])
     proofs.init(db())
     messages.init(db())
+    points.init(db())
     db().commit()
 def prune_folders():
     sql("""delete from folders where (path in ('教学资源/教学设计','教学资源/PPT 课件') or path like '学科课程/拓展与补充/日语/%')
@@ -278,9 +279,24 @@ with app.app_context(): init()
 
 def check(ok,msg='没有权限',code=403):
     if not ok: abort(code,description=msg)
+def plain_text(s):
+    prefix='⟦SH1⟧'
+    if not s.startswith(prefix):
+        return s
+    try:
+        runs=json.loads(s[len(prefix):])
+    except (ValueError,RecursionError):
+        abort(400,description='文字格式无效')
+    check(isinstance(runs,list) and len(runs)<=3000 and all(
+        isinstance(run,list) and len(run)==2 and type(run[0]) is int and 0<=run[0]<=3
+        and isinstance(run[1],str) and not re.search(r'[\ud800-\udfff]',run[1])
+        for run in runs),'文字格式无效',400)
+    return ''.join(run[1] for run in runs)
+
 def field(k,n=160,required=True):
     s=request.form.get(k,'').strip()
-    check((s or not required) and len(s)<=n and '\x00' not in s,'请检查必填项和输入长度',400)
+    text=plain_text(s) if k in ('body','description','bio','popup_notice','reply','contact','reason') else s
+    check((text.strip() or not required) and len(text)<=n and len(s)<=50000 and '\x00' not in text,'请检查必填项和输入长度',400)
     return s
 def number():
     i=request.form.get('id','')
@@ -343,7 +359,7 @@ def home():
     return (BASE/'index.html').read_text().replace('__RELEASE__',version)
 @app.get('/api/sync')
 def sync():
-    return jsonify(mail=messages.summary(one),revision=revision(),release=release(),account=g.uid if g.user and not g.guest else 0)
+    return jsonify(pointDay=points.today(one),mail=messages.summary(one),revision=revision(),release=release(),account=g.uid if g.user and not g.guest else 0)
 
 
 @app.get('/api/continuity')
@@ -437,11 +453,12 @@ def state():
     where i.status!='deleted' and (i.status='public' or ? or i.owner=? or exists(select 1 from orders where item=i.id and buyer=? and status in ('paid','confirmed')))
     order by i.created desc,i.id desc""",g.uid,g.uid,g.admin,g.uid,g.uid)
     posts=rows("""select p.*,u.alias author,p.owner=? mine,(select count(*) from comments where target='post' and tid=p.id) comments from posts p join users u on u.id=p.owner order by p.id desc""",g.uid)
-    orders=rows("""select o.*,i.title,i.status='deleted' deleted,u.alias buyerName,s.uid=? seller,p.mode proofMode,
+    orders=rows("""select o.*,i.title,i.status='deleted' deleted,u.alias buyerName,s.uid=? seller,p.mode proofMode,po.created pointPaid,po.refunded pointRefunded,
         s.uid sellerId,v.alias sellerName,f.id followId,f.state followState,f.note followNote,
         (i.status='public' and i.price=o.amount and i.qr=cr.receipt and i.owner=s.uid and m.suspended=0) payable
         from orders o join items i on i.id=o.item join users u on u.id=o.buyer
         join order_sellers s on s.oid=o.id left join payment_proofs p on p.oid=o.id
+        left join point_orders po on po.oid=o.id
         left join checkout_receipts cr on cr.oid=o.id
         left join users v on v.id=s.uid left join member_info m on m.uid=s.uid
         left join followups f on f.oid=o.id and f.state in ('due','submitted')
@@ -466,7 +483,7 @@ def state():
     for order in orders:
         if order['item'] in titles:order['title']=titles[order['item']]
     notices=rows('select id,title,body,created,version from announcements order by id desc')
-    return jsonify(mail=messages.summary(one),audiences=AUDIENCES,yearLimit=year_limit(),school=SCHOOL,schoolFolders=SCHOOL_FOLDERS,receipts=pay_options(),announcements=notices,muted=muted,unread=unread,claimable=claimable,bindKey=bindKey,revision=rev,user=dict(g.user),settings=conf,folders=[r[0] for r in sql('select path from folders order by rowid')],items=items,posts=posts,orders=orders)
+    return jsonify(points=points.summary(one),mail=messages.summary(one),audiences=AUDIENCES,yearLimit=year_limit(),school=SCHOOL,schoolFolders=SCHOOL_FOLDERS,receipts=pay_options(),announcements=notices,muted=muted,unread=unread,claimable=claimable,bindKey=bindKey,revision=rev,user=dict(g.user),settings=conf,folders=[r[0] for r in sql('select path from folders order by rowid')],items=items,posts=posts,orders=orders)
 def order_for(i):
     if g.guest:return None
     return one('select id,ref,status from orders where item=? and buyer=?',i,g.uid)
@@ -583,7 +600,7 @@ def seller_paused(x):
 def qr(i):
     x=item(i)
     order=order_for(i)
-    check(x['price'] and x['qr'] and (order or x['owner']==g.uid))
+    check(x['price'] and x['qr'] and ((order and not one('select 1 from point_orders where oid=?',order['id'])) or x['owner']==g.uid))
     check(not seller_paused(x),'暂时无法收款，请勿支付。',409)
     if request.args.get('ref'):check(order and order['ref']==request.args['ref'],'订单已变动，请刷新',409)
     if x['qr'].startswith('saved:'):return app.response_class(saved_png(x['owner'],x['qr']),mimetype='image/png')
@@ -831,13 +848,18 @@ def upload():
     try:
         if file:
             blob,ext,size=save(file,folder_name=f)
+            digest=points.fingerprint(None,BLOBS/blob)
+            points.check_unique(globals(),digest,size)
             if cents:q=receipt_key()
             blob=offload(blob)
-        elif cents:q=receipt_key()
+        else:
+            digest=points.fingerprint(link,None)
+            points.check_unique(globals(),digest)
+            if cents:q=receipt_key()
         sql('insert or ignore into folders values(?)',f)
         i=sql('insert into items(owner,title,folder,bio,description,price,ext,size,blob,link,code,qr) values(?,?,?,?,?,?,?,?,?,?,?,?)',g.uid,title,f,bio,desc,cents,ext,size,blob,link,code,q).lastrowid
         sql('update items set cohort=?,teacher=?,grade=?,stage=?,schoolYear=?,edition=?,volume=?,materialYear=?,audience=? where id=?',cohort,teacher,grade,*school,*naming,i)
-        return done(id=i)
+        return done(id=i,reward=points.reward_upload(sql,i,digest,title))
     except Exception:
         for k in [blob]:
             if k:(BLOBS/k).unlink(missing_ok=True)
@@ -863,7 +885,12 @@ def edit():
         sql("update items set status='public',updated=unixepoch() where id=?",x['id'])
         sql('delete from returns where item=?',x['id'])
     if x['ext']=='网盘' and x['owner']==g.uid and 'link' in request.form:
-        sql('update items set link=?,code=?,updated=unixepoch() where id=?',*link_fields(),x['id'])
+        link,code=link_fields()
+        if link!=x['link']:
+            digest=points.fingerprint(link,None)
+            points.check_unique(globals(),digest,exclude=x['id'])
+            sql('insert or replace into catalog_fingerprints values(?,?)',x['id'],digest)
+        sql('update items set link=?,code=?,updated=unixepoch() where id=?',link,code,x['id'])
     return done()
 @app.post('/api/visibility')
 def visibility():
@@ -886,6 +913,9 @@ def visibility():
         cents=price_cents()
         q=receipt_key() if cents else None
         key=secrets.token_hex(24)
+        digest=points.fingerprint(None,path)
+        points.check_unique(globals(),digest,x['size'],x['id'])
+        sql('insert or replace into catalog_fingerprints values(?,?)',x['id'],digest)
         try:
             shutil.copyfile(path,BLOBS/key)
             sql("update items set blob=?,created=unixepoch(),owner=?,price=?,qr=? where id=?",key,g.uid,cents,q,x['id'])
@@ -906,6 +936,7 @@ def order():
     x=item(number())
     check(x['price'] and x['owner']!=g.uid and x['status']=='public')
     check(not seller_paused(x),'暂时无法收款，请勿支付。',409)
+    check(not one("select 1 from orders where item=? and buyer=? and status='confirmed'",x['id'],g.uid),'资料已经解锁，请刷新查看',409)
     if 'price' in request.form:check(str(x['price'])==request.form['price'],'价格已更新，请重新打开资料',409)
     sql('insert or ignore into orders(id,item,buyer,amount,ref) values(?,?,?,?,?)',secrets.randbelow(9*10**14)+10**14,x['id'],g.uid,x['price'],secrets.token_hex(5).upper())
     return done(**dict(order_for(x['id'])))
@@ -953,7 +984,9 @@ def comment():
     else:
         check(t=='post' and one('select id from posts where id=?',i),code=404)
         k='回复'
-    return done(id=sql('insert into comments(owner,target,tid,kind,body) values(?,?,?,?,?)',g.uid,t,i,k,field('body',1200)).lastrowid)
+    body=field('body',1200)
+    cid=sql('insert into comments(owner,target,tid,kind,body) values(?,?,?,?,?)',g.uid,t,i,k,body).lastrowid
+    return done(id=cid,reward=points.reward_answer(sql,i,cid,plain_text(body)) if t=='post' else 0)
 def delete_item(i):
     sql('begin immediate')
     x=item(i)
@@ -995,7 +1028,7 @@ def delete():
     return done()
 def show_latest_notice():
     latest=one('select title,body from announcements order by id desc limit 1')
-    caption=(latest['title']+chr(10)+latest['body']).strip() if latest else ''
+    caption=(latest['title']+chr(10)+plain_text(latest['body'])).strip() if latest else ''
     sql('update settings set notice=?',(caption[:199]+'…') if len(caption)>200 else caption)
 
 @app.post('/api/announcement')
@@ -1080,6 +1113,7 @@ def save_contact():
     return done()
 proofs.install(app,globals())
 messages.install(app,globals())
+points.install(app,globals())
 members.install(app,db,sql,one,rows,check,done,field,number)
 from support import install
 install(app,globals())

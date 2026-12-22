@@ -20,7 +20,7 @@ for bad in ('','202','2024级','2024.5','0000','9999','２０２３'):
 post(a,'upload',400,**dict(fields,materialYear='2025',audience='高中'))
 post(a,'upload',400,**dict(fields,materialYear='2025',title='  '))
 i=post(a,'upload',**fields,materialYear='2025',teacher='张老师')['id']
-j=post(b,'upload',**fields,materialYear='2024')['id']
+j=post(b,'upload',**dict(fields,link='https://example.org/second'),materialYear='2024')['id']
 assert item(i)['displayTitle']=='2025年 · 中国地理 复习提纲 · 张老师'
 assert item(j)['displayTitle']=='2024年 · 中国地理 复习提纲'
 assert item(i)['title']==item(j)['title'] and item(i)['author']!=item(j)['author']
@@ -29,7 +29,7 @@ original=a.get('/api/item/'+str(i)).json['original']
 post(a,'edit',**fields,id=i,materialYear='2026',teacher='',original=original)
 post(a,'edit',409,**fields,id=i,materialYear='2025',original=original)
 assert item(i)['materialYear']==2026 and not item(i)['teacher']
-k=post(b,'upload',title='地理教科书',rights='yes',folder=app.SCHOOL_FOLDERS[0],link='https://example.org',materialYear='2024',stage='初中',schoolYear='八年级',edition='人教版',volume='上册')['id']
+k=post(b,'upload',title='地理教科书',rights='yes',folder=app.SCHOOL_FOLDERS[0],link='https://example.org/book',materialYear='2024',stage='初中',schoolYear='八年级',edition='人教版',volume='上册')['id']
 assert item(k)['displayTitle']=='2024年 · 人教版 八年级 上册 地理教科书'
 with app.app.app_context():
     old=app.sql("insert into items(owner,title,folder,ext,link) values(1,'旧资料',?,'网盘','https://example.org')",f).lastrowid

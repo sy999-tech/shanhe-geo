@@ -25,6 +25,8 @@ async function proofSettings(){
 }
 
 function orderState(o){
+ if(o.pointRefunded)return '已退回积分'
+ if(o.pointPaid)return '积分已结算'
  if(o.followState==='due')return '等待付款人核对'
  if(o.followState==='submitted')return '已补交凭证 · 待核实'
  if(o.status==='confirmed')return o.proofMode==='auto'?'凭证通过 · 待对账':'已核实到账'
@@ -32,16 +34,18 @@ function orderState(o){
  return o.proofMode==='rejected'?'未查到款项 · 请核对':'待付款或待重新核对'
 }
 function saleSummary(list){
- const closed=list.filter(o=>o.status==='confirmed')
+ const exchanged=list.filter(o=>o.pointPaid)
+ const closed=list.filter(o=>o.status==='confirmed'&&!o.pointPaid)
  const verified=closed.filter(o=>o.proofMode!=='auto')
  const total=entries=>'¥'+(entries.reduce((n,o)=>n+o.amount,0)/100).toFixed(2)
  return `<div class="sales-summary">
- <div><small>成交订单</small><strong>${closed.length} 单</strong></div>
- <div><small>成交金额</small><strong>${total(closed)}</strong></div>
+ <div><small>微信订单</small><strong>${closed.length} 单</strong></div>
+ <div><small>微信成交金额</small><strong>${total(closed)}</strong></div>
  <div><small>已核实到账 · ${verified.length} 单</small><strong>${total(verified)}</strong></div>
- </div><p class="hint">成交含截图已通过的订单，其中 ${closed.length-verified.length} 单尚未对账。另有 ${list.filter(o=>o.status==='paid').length} 单待人工核实。请以微信账单为准。</p>`
+ </div><div class="earned-sales"><b>积分兑换 · ${exchanged.length} 单</b><span>每笔奖励 1 积分 · 已退回 ${exchanged.filter(o=>o.pointRefunded).length} 单</span>${btn('wallet','积分明细','','link')}</div><p class="hint">微信成交含截图已通过的订单，其中 ${closed.length-verified.length} 单尚未对账。另有 ${list.filter(o=>o.status==='paid').length} 单待人工核实。请以微信账单为准。</p>`
 }
 function reviewActions(o){
+ if(o.pointPaid)return ''
  if(!o.seller)return o.followState==='due'?btn('repay','去补缴',o.id,'primary'):''
  const confirm=o.proofMode==='auto'?btn('verify-proof','我已核实到账',o.id,'primary'):o.status==='paid'&&!o.deleted?btn('confirm','确认到账',o.id,'primary'):''
  if(!confirm)return ''
@@ -51,18 +55,19 @@ function reviewActions(o){
 function orders(){
  const seller=tab==='收款核实'
  const priority=o=>seller?Number(o.followState==='submitted')*2+Number(o.status==='paid'&&!o.followState):Number(o.followState==='due')
- const list=S.orders.filter(o=>!!o.seller===seller).sort((a,b)=>priority(b)-priority(a)||b.created-a.created)
+ const list=S.orders.filter(o=>!!o.seller===seller).sort((a,b)=>priority(b)-priority(a)||(b.pointPaid||b.created)-(a.pointPaid||a.created))
  return `<div class="flex between"><h2>${tab}</h2>${seller?btn('checkBills','核对提醒','','link')+btn('proofSettings','截图审核设置','','light'):''}${btn('refresh','刷新状态','','link')}</div>
  ${seller?saleSummary(list):'<p class="hint">付款后可在资料详情页提交截图。等待核实时请勿重复付款。</p>'}`+
  list.map(o=>`<article class="entry">
  ${o.deleted?'<strong>资料已删除 · 仅供对账</strong>':btn('item',esc(o.title),o.item,'title')}
- <p>${money(o.amount)} · ${esc(o.ref)} · ${day(o.created)} · ${seller?'买家 '+memberLink(o.buyer,o.buyerName):'收款人 '+memberLink(o.sellerId,o.sellerName||'上传者')}</p>
- <div class="flex"><b>${orderState(o)}</b>${btn('paymentRecord','付款记录',o.id,'light')}${btn('chat',seller?'私聊买家':'私聊收款人',seller?o.buyer:o.sellerId,'link')}${reviewActions(o)}</div></article>`).join('')+(list.length?'':empty('暂无订单'))
+ <p>${o.pointPaid?pointsText(o.amount):money(o.amount)} · ${esc(o.ref)} · ${day(o.pointPaid||o.created)} · ${seller?'买家 '+memberLink(o.buyer,o.buyerName):'收款人 '+memberLink(o.sellerId,o.sellerName||'上传者')}</p>
+ <div class="flex"><b>${orderState(o)}</b>${btn('paymentRecord',o.pointPaid?'兑换记录':'付款记录',o.id,'light')}${btn('chat',seller?'私聊买家':'私聊收款人',seller?o.buyer:o.sellerId,'link')}${reviewActions(o)}</div></article>`).join('')+(list.length?'':empty('暂无订单'))
 }
 
 async function paymentRecord(id){
  const o=S.orders.find(v=>v.id==id)
  if(!o)return toast('请刷新订单列表')
+ if(o.pointPaid)return pointOrder(o)
  const r=await api('proof/'+id)
  const stamp=t=>t?new Date(t*1000).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'未识别'
  const rows=[['买家',o.buyerName],['订单号',o.ref],['订单金额',money(o.amount)],['下单时间',stamp(o.created)]]

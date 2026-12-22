@@ -78,7 +78,7 @@ async function openMember(id){
  <dl class="person-facts">${cards.map(([name,val])=>`<div><dt>${name}</dt><dd>${val}</dd></div>`).join('')}</dl>
  ${u.admin?'<small>开发者账号受保护，无法在这里停用或强制退出。</small>':`<div class="flex">${(u.suspended?['restore']:['logout','suspend']).map(a=>btn('memberAction',memberActions[a],a,a==='suspend'?'light caution':'light')).join('')}</div>
  <form id="memberActionForm" hidden><p class="notice"></p>${area('操作原因（仅开发者可见）','reason','',200,true)}<div class="flex">${submit('确认操作')}${btn('memberCancel','取消','','link')}</div></form>`}
- ${history.length?'<h3>最近操作</h3>'+history.map(e=>`<div class="person-log"><b>${memberActions[e.action]}</b><small>${memberDate(e.created)}</small><p>${esc(e.reason)}</p></div>`).join(''):''}
+ ${history.length?'<h3>最近操作</h3>'+history.map(e=>`<div class="person-log"><b>${memberActions[e.action]}</b><small>${memberDate(e.created)}</small><p>${richText(e.reason)}</p></div>`).join(''):''}
  </div>`)
  const form=$('#memberActionForm')
  if(!form)return
@@ -88,7 +88,7 @@ async function openMember(id){
   if(!action||b.disabled)return
   b.disabled=true
   try{
-   await api('member-action',{id:u.id,action,version:u.version,reason:form.elements.reason.value})
+   await api('member-action',{id:u.id,action,version:u.version,reason:encodedText(form.elements.reason)})
    refreshMemberStats()
    if(modal.open&&form.isConnected)await openMember(u.id)
    toast('已完成操作并记录原因')

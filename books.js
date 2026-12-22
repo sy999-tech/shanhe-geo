@@ -1,5 +1,21 @@
 'use strict'
-const bookWarning = (person='卖家') => `<div class="book-warning">${ic('shield',19)}<span>请前往${person}提供的联系方式所在平台交易，<strong>本站不提供交易服务。</strong>请双方核实身份和书况，谨防诈骗。</span></div>`
+const bookWarning = (person='卖家') => `<div class="book-warning">${ic('shield',19)}<span>请按${person}提供的联系方式在站外交易，<strong>本站不提供交易服务。</strong>请双方核实身份和书况，谨防诈骗。</span></div>`
+const bookContactNames={'微信':'微信号','QQ':'QQ 号','电话':'电话号码'}
+function bookContactFields(){
+ return `<div class="duo"><label>联系方式（必选）<select name="contactType" required>${opt(Object.keys(bookContactNames),'微信')}</select></label>
+ <label><span id="contactLabel">微信号（必填）</span><input name="wechat" required maxlength="50" placeholder="请输入微信号"></label></div>`
+}
+document.addEventListener('change',e=>{
+ if(e.target.name!=='contactType')return
+ const kind=e.target.value, input=e.target.form.elements.wechat
+ $('#contactLabel').textContent=bookContactNames[kind]+'（必填）'
+ input.placeholder='请输入'+bookContactNames[kind]
+ input.inputMode=kind==='QQ'?'numeric':kind==='电话'?'tel':'text'
+ input.value=''
+})
+function bookContactText(b){
+ return bookContactNames[b.contactType]+'：'+esc(b.wechat)
+}
 const bookPhoto = (id,n=0) => `/api/books/${id}/photo/${n}`
 const bookPrice = p => '¥'+(p/100).toFixed(2).replace(/\.00$/,'')
 const bookTabs = ['逛书摊','求购','我的发布','我想要的','待评价']
@@ -40,8 +56,8 @@ function newBook(){
  <div class="duo"><label>标价（元）<input name="price" required type="number" inputmode="decimal" min="0" max="99999.99" step=".01" placeholder="0.00"></label>
  <label>交付方式<select name="method">${opt(['自取','配送'])}</select></label></div>
  <label><span id="bookAddress">自取地址</span><input name="address" maxlength="100" required placeholder="例如图书馆南门，请填写公共地点"></label>
- ${fld('微信号（选填）','wechat','',50,false,'留空时，买家可以通过站内私信联系你')}
- <small>买家点击「我想要」后，系统会自动私信发送微信号和地址。请勿填写宿舍门牌或私人住址，照片请避开个人信息。每张不超过 10 MB。</small>
+ ${bookContactFields()}
+ <small>买家点击「我想要」后，系统会自动私信发送联系方式和地址。请勿填写宿舍门牌或私人住址，照片请避开个人信息。每张不超过 10 MB。</small>
  ${bookWarning()}${submit('确认发布')}</form>`)
  const f=modal.querySelector('form')
  f.elements.method.onchange=e=>{
@@ -74,12 +90,12 @@ async function bookDetail(id){
  if(live&&!mine){
   if(!contact)body+=`<small>点击后将自动收到卖家联系方式和交付方式，卖家会收到意向提醒。此操作不锁定书籍。</small>${action('interest','我想要','primary')}`
   else{
-   body+=`<div class="book-contact"><b>${b.wechat?'微信号：'+esc(b.wechat):'请先私信卖家获取站外联系方式'}</b><p>${b.method}地址：${esc(b.address)}</p><small>联系方式及交付方式已发送至「信息」。</small></div>${chat(b.owner)}`
+   body+=`<div class="book-contact"><b>${b.wechat?bookContactText(b):'请先私信卖家获取站外联系方式'}</b><p>${b.method}地址：${esc(b.address)}</p><small>联系方式及交付方式已发送至「信息」。</small></div>${chat(b.owner)}`
    if(b.method==='配送')body+=`<form data-form="books/${id}/destination">${fld('收书地址（确认配送时必填，仅卖家可见）','destination',contact.destination,100,true,'请先核实身份，建议使用公共交接点')}${submit('发送收书地址')}</form>`
   }
  }
  if(mine&&live)body+=action('sold','✓ 已售出，立即下架','primary')
- if(mine&&sold&&b.photos)body+=action('relist','重新上架','primary')
+ if(mine&&sold&&b.photos)body+=b.wechat?action('relist','重新上架','primary'):`<form data-form="books/${id}/relist">${bookContactFields()}${submit('补充联系方式并重新上架')}</form>`
  if(mine&&sold&&!b.buyer)body+='<small>已从书摊下架。可选中实际买家发送待评价。重新上架将清空本帖意向名单。</small>'
  if(mine&&b.contacts.length){
   body+=`<h3>${b.buyer?'成交买家':'想要这本书的人'} · ${b.contacts.length}</h3>`+b.contacts.map(c=>`<div class="book-person"><span>${esc(c.alias)} · #${c.uid}${c.received?' ✓ 已收到':''}${c.destination?'<p>收书地址：'+esc(c.destination)+'</p>':''}</span>${chat(c.uid)}${sold&&!b.buyer?btn('bookAssign','选为买家',id+'/'+c.uid,'light'):''}</div>`).join('')
@@ -90,7 +106,7 @@ async function bookDetail(id){
  if(b.stars)body+=`<p>成交评价 · ${'★'.repeat(b.stars)} ${esc(b.review)}</p>`
  if(b.photos)body+=`<div class="book-gallery">${Array.from({length:b.photos},(_,n)=>`<img src="${bookPhoto(id,n)}" alt="书籍实拍 ${n+1}">`).join('')}</div>${b.photos>1?'<small>左右滑动查看全部 '+b.photos+' 张照片</small>':''}`
  body+=`<p>${esc(b.details)}</p><small>发布于 ${day(b.created)}</small>`
- if(mine&&b.address)body+=`<p>${b.method}地址：${esc(b.address)}\n微信：${esc(b.wechat)||'未填写'}</p>`
+ if(mine&&b.address)body+=`<p>${b.method}地址：${esc(b.address)}\n${b.wechat?bookContactText(b):'未留联系方式'}</p>`
  if(live&&b.ratings.length)body+='<h3>卖家近期评价</h3>'+b.ratings.map(r=>`<p>${'★'.repeat(r.stars)} ${esc(r.review)}</p>`).join('')
  if(live&&(mine||S.user.admin))body+=action('remove','撤下帖子并删除照片','link')
  dialog(b.title,body)
@@ -102,7 +118,7 @@ async function saveBook(path,data){
  await load()
  if(['review','remove','assign','found'].includes(action))modal.close()
  else await bookDetail(result.id)
- toast(({books:data.get?.('method')==='求购'?'求购已发布':'二手书已发布',offer:'求购者微信号已发到「信息」',found:'已求到，求购帖已下架',interest:'联系方式及交付方式已发到「信息」',sold:'已售出，帖子已下架',relist:'已重新上架',assign:'已向买家发送待评价',review:'评价已提交',receive:'已确认收书',destination:'已发送收书地址',remove:'已撤下'})[action])
+ toast(({books:data.get?.('method')==='求购'?'求购已发布':'二手书已发布',offer:'求购者联系方式已发到「信息」',found:'已求到，求购帖已下架',interest:'联系方式及交付方式已发到「信息」',sold:'已售出，帖子已下架',relist:'已重新上架',assign:'已向买家发送待评价',review:'评价已提交',receive:'已确认收书',destination:'已发送收书地址',remove:'已撤下'})[action])
 }
 async function bookAction(a,v){
  if(a==='bookWant')return newWantedBook()
@@ -126,8 +142,8 @@ function newWantedBook(){
  <input type="hidden" name="method" value="求购">
  ${fld('想买的书','title','',70,true,'例如：人文地理学（第二版）')}
  <label>期望价格（元）<input name="price" type="number" required min="0" max="99999.99" step=".01" inputmode="decimal" placeholder="0.00"></label>
- ${fld('微信号','wechat','',50,true,'请填写可以搜索到你的微信号')}
- <small>登录成员点击「我有这本书」后，会看到你的微信号并收到自动私信。请勿将微信号写在书名或补充说明中。</small>
+ ${bookContactFields()}
+ <small>登录成员点击「我有这本书」后，会看到你的联系方式并收到自动私信。请勿将联系方式写在书名或补充说明中。</small>
  <label>补充说明（选填）<textarea name="details" rows="3" maxlength="1500" placeholder="可以说明出版社、版次、书况或交接地点偏好"></textarea></label>
  ${bookWarning('对方')}${submit('确认发布求购')}</form>`)
 }
@@ -140,9 +156,9 @@ function wantedDetail(b){
  const mine=b.owner===S.user.id, live=b.status==='求购中'
  let body=`<div class="book-summary"><b>期望 ${bookPrice(b.price)}</b><span>${b.status}</span>${memberLink(b.owner,b.alias)}</div>
  ${b.details?'<p>'+esc(b.details)+'</p>':''}<small>发布于 ${day(b.created)}</small>${bookWarning('求购者')}`
- if(live&&b.wechat)body+=`<div class="book-contact"><b>求购者微信号：${esc(b.wechat)}</b></div>`
+ if(live&&b.wechat)body+=`<div class="book-contact"><b>求购者${bookContactText(b)}</b></div>`
  if(live&&!mine){
-  if(!b.wechat)body+='<small>点击后可查看求购者微信号，系统会自动向对方发送联系意向。</small>'+btn('bookChange','我有这本书',b.id+'/offer','primary')
+  if(!b.wechat)body+='<small>点击后可查看求购者联系方式，系统会自动向对方发送联系意向。</small>'+btn('bookChange','我有这本书',b.id+'/offer','primary')
   body+=btn('chat',ic('chat')+'私信求购者',b.owner,'light')
  }
  if(live&&mine){

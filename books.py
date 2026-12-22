@@ -27,6 +27,9 @@ def init(db):
       destination TEXT NOT NULL, received INTEGER DEFAULT 0, PRIMARY KEY(book,uid));
     CREATE INDEX IF NOT EXISTS books_buyer ON books(buyer,stars);
     """)
+    # Keep the original value column for existing listings and older clients.
+    if not any(row[1]=='contactType' for row in db.execute('pragma table_info(books)')):
+        db.execute("ALTER TABLE books ADD COLUMN contactType TEXT NOT NULL DEFAULT '微信'")
 
 
 def pending(one):
@@ -52,6 +55,18 @@ def photo(upload, check):
 def install(app, env):
     sql, one, rows, done, check, field, files = (env[k] for k in
         ('sql','one','rows','done','check','field','BLOBS'))
+
+    def contact_fields():
+        kind, value = field('contactType',4), field('wechat',50)
+        check(kind in ('微信','QQ','电话'),'请选择微信、QQ 或电话',400)
+        if kind=='QQ':
+            check(re.fullmatch(r'[1-9][0-9]{4,11}',value),'请填写有效的 QQ 号',400)
+        elif kind=='电话':
+            value=re.sub(r'[ ()-]','',value)
+            check(re.fullmatch(r'\+?[0-9]{7,15}',value),'请填写有效的电话号码',400)
+        else:
+            check(re.fullmatch(r'[a-zA-Z0-9_-]{5,32}',value),'请填写可搜索的微信号',400)
+        return kind,value
 
     def book_active(i):
         x = one("""SELECT b.*,u.alias FROM books b JOIN users u ON u.id=b.owner
@@ -100,7 +115,7 @@ def install(app, env):
         check(method in ('自取','配送','求购'),'请选择交付方式或求购',400)
         title, details = field('title',70), field('details',1500,not wanted)
         address = '' if wanted else field('address',100)
-        wechat = field('wechat',50,wanted)
+        kind, wechat = contact_fields()
         price = field('price',8)
         check(re.fullmatch(r'[0-9]{1,5}(?:\.[0-9]{1,2})?',price),'请填写标价，最多两位小数',400)
         yuan, _, cents = price.partition('.')
@@ -112,8 +127,8 @@ def install(app, env):
         check(one("SELECT count(*) FROM books WHERE owner=? AND created>unixepoch()-86400",g.uid)[0]<20,
               '每天最多发布 20 条书帖',429)
         check(shutil.disk_usage(files).free>sum(map(len,images))+50*1024**2,'站点存储不足',507)
-        i = sql("""INSERT INTO books(owner,title,details,price,method,address,wechat,status)
-                   VALUES(?,?,?,?,?,?,?,?)""",g.uid,title,details,amount,method,address,wechat,
+        i = sql("""INSERT INTO books(owner,title,details,price,method,address,wechat,contactType,status)
+                   VALUES(?,?,?,?,?,?,?,?,?)""",g.uid,title,details,amount,method,address,wechat,kind,
                    '求购中' if wanted else '在售').lastrowid
         saved = []
         try:
@@ -135,6 +150,9 @@ def install(app, env):
         b = book_active(i)
         owner = b['owner']
         mine = owner==g.uid
+        kind = b['contactType']
+        label = {'微信':'微信号','QQ':'QQ 号','电话':'电话'}[kind]
+        reminder = ('请通过电话联系并在站外交易' if kind=='电话' else f'请前往{kind}交易')+'，本站不提供交易服务。请双方核实身份和书况，谨防诈骗。'
         if b['method']=='求购':
             check(b['status']=='求购中','求购已结束',409)
             if action=='offer':
@@ -143,7 +161,7 @@ def install(app, env):
                           i,g.uid).rowcount,'已联系求购者',409)
                 notify(sql,g.uid,owner,f"我有你求购的《{b['title']}》，可以聊聊书况和交付方式。")
                 notify(sql,owner,g.uid,f"【求购自动回复】《{b['title']}》期望价 ¥{b['price']/100:.2f}\n"
-                       f"求购者微信号：{b['wechat']}\n请前往微信交易，本站不提供交易服务。请双方核实身份和书况，谨防诈骗。")
+                       f"求购者{label}：{b['wechat']}\n{reminder}")
             elif action in ('found','remove'):
                 check(mine or (action=='remove' and g.admin))
                 sql("UPDATE books SET status=?,wechat='' WHERE id=?",'已求到' if action=='found' else '已撤下',i)
@@ -164,9 +182,9 @@ def install(app, env):
             check(sql("""INSERT OR IGNORE INTO book_contacts(book,uid,destination) VALUES(?,?,'')""",
                       i,g.uid).rowcount,'已登记意向',409)
             notify(sql,g.uid,owner,f"我想要《{b['title']}》。请在二手书 → 我的发布查看。")
-            contact = '微信号：'+b['wechat'] if b['wechat'] else '卖家未留微信，请在此私聊约定联系方式。'
+            contact = label+'：'+b['wechat'] if b['wechat'] else '请私信卖家约定站外联系方式。'
             notify(sql,owner,g.uid,f"【二手书自动回复】《{b['title']}》 标价 ¥{b['price']/100:.2f}\n"
-                   f"{contact}\n{b['method']}地址：{b['address']}\n请前往卖家提供的联系方式所在平台交易，本站不提供交易服务。请双方核实身份和书况，谨防诈骗。")
+                   f"{contact}\n{b['method']}地址：{b['address']}\n{reminder}")
         elif action=='destination':
             check(b['method']=='配送' and sql('UPDATE book_contacts SET destination=? WHERE book=? AND uid=?',
                   field('destination',100),i,g.uid).rowcount,'请先点击我想要',403)
@@ -194,8 +212,10 @@ def install(app, env):
             notify(sql,owner,buyer,f"《{b['title']}》已确认成交。请在我的空间 → 待评价核实并评价。")
         elif action=='relist':
             # A fresh ID keeps late clicks and old contacts out of the new listing.
-            new_id = sql("""INSERT INTO books(owner,title,details,price,method,address,wechat)
-                            SELECT owner,title,details,price,method,address,wechat FROM books WHERE id=?""",i).lastrowid
+            check(one("SELECT 1 FROM book_photos WHERE book=?",i),"已经重新上架",409)
+            kind, value = (kind,b['wechat']) if b['wechat'] else contact_fields()
+            new_id = sql("""INSERT INTO books(owner,title,details,price,method,address,wechat,contactType)
+                            SELECT owner,title,details,price,method,address,?,? FROM books WHERE id=?""",value,kind,i).lastrowid
             check(sql('UPDATE book_photos SET book=? WHERE book=?',new_id,i).rowcount,
                   '已经重新上架',409)
             sql("UPDATE books SET address='',wechat='' WHERE id=?",i)

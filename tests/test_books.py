@@ -24,13 +24,13 @@ for j,c in enumerate([seller,buyer,other]):
 post(guest,'guest')
 assert guest.get('/api/books').status_code==403
 uid=get(buyer,'state')['user']['id']
-data=dict(title='地理学',details='九成新',price='22.50',method='配送',address='北门测试点',wechat='test_wechat8')
+data=dict(title='地理学',details='九成新',price='22.50',method='配送',contactType='微信',address='北门测试点',wechat='test_wechat8')
 def picture():
     f=io.BytesIO()
     Image.new('RGB',(200,400),'green').save(f,'PNG')
     f.seek(0)
     return f,'test.png'
-for change in [dict(address=''),dict(price='-1'),dict(method='其他'),dict(photos=(io.BytesIO(b'no'),'bad.jpg'))]:
+for change in [dict(address=''),dict(wechat=''),dict(contactType=''),dict(contactType='电话'),dict(contactType='QQ'),dict(price='-1'),dict(method='其他'),dict(photos=(io.BytesIO(b'no'),'bad.jpg'))]:
     post(seller,'books',400,**{**data,'photos':picture(),**change})
 i=post(seller,'books',photos=[picture(),picture()],**data)['id']
 path='books/'+str(i)
@@ -81,7 +81,7 @@ with app.app.app_context():
     assert not list(app.BLOBS.glob('book-*'))
 print('PASS book contacts, automatic messages, private addresses, sold, relisting, ratings')
 
-wish=dict(title='人文地理学',method='求购',price='18.50',wechat='reader_wx')
+wish=dict(title='人文地理学',method='求购',contactType='微信',price='18.50',wechat='reader_wx')
 for key in ('title','price','wechat'):
     post(buyer,'books',400,**{**wish,key:''})
 i=post(buyer,'books',**wish)['id']
@@ -110,12 +110,32 @@ print('PASS want ads, private WeChat handoff and closing')
 with app.app.app_context():
     old='⟦SH1⟧[[3,"保留格式"],[0,"　原文。"]]'
     title='山河集 App 上线，积分可兑换资料'
-    app.sql("delete from metadata where k='bulletin-wanted-books'")
+    app.sql("delete from metadata where k='bulletin-book-contacts'")
     app.sql('insert or replace into announcements(id,title,body,version,created) values(1,?,?,4,123)',title,old)
     app.db().commit()
     app.init()
     app.init()
     a=app.one('select * from announcements where id=1')
     assert a['title']==title and a['created']==123 and a['version']==5
-    assert a['body'].startswith(old[:-1]+',') and app.plain_text(a['body']).count('求购二手书')==1
+    assert '微信、QQ 或电话' in a['body'] and a['body'].startswith(old[:-1]+',') and app.plain_text(a['body']).count('求购二手书')==1
 print('PASS bulletin preserves formatting and is appended exactly once')
+
+for kind,number in [('电话','13800000000'),('QQ','12345678')]:
+    for info,action in [(wish,'offer'),(data,'interest')]:
+        form={**info,'contactType':kind,'wechat':number}
+        if action=='interest':
+            form['photos']=picture()
+        i=post(buyer,'books',**form)['id']
+        path='books/'+str(i)
+        post(seller,path+'/'+action)
+        detail=get(seller,path)
+        assert detail['contactType']==kind and detail['wechat']==number
+        with app.app.app_context():
+            message=app.one('select body from letters order by id desc limit 1')[0]
+            assert number in message and kind in message and '微信' not in message
+        if action=='interest':
+            post(buyer,path+'/sold')
+            path='books/'+str(post(buyer,path+'/relist')['id'])
+            assert get(buyer,path)['contactType']==kind
+        post(buyer,path+'/remove')
+print('PASS QQ and phone for sellers, wanted books, messages and relisting')

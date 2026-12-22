@@ -1,4 +1,5 @@
 """山河集 · local-first geography library."""
+import members
 import os, sys, hashlib, sqlite3, json, re, time, secrets, shutil, zipfile, warnings
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -43,10 +44,10 @@ def revision():
         return one('select public_id from revisions')[0]
     return one('select id from revisions')[0]
 
-BACKEND=hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+BACKEND=hashlib.sha256(Path(__file__).read_bytes()+(BASE/'members.py').read_bytes()).hexdigest()
 def release():
     version=hashlib.sha256(BACKEND.encode())
-    for name in ('preview_pdf.py','index.html','static/site.css','static/site.js','static/pay-reminder.js','static/support.js','static/recovery-ui.js','static/mark.svg','static/atlas.png'):
+    for name in ('preview_pdf.py','index.html','static/site.css','static/site.js','static/members.js','static/pay-reminder.js','static/support.js','static/recovery-ui.js','static/mark.svg','static/atlas.png'):
         stat=(BASE/name).stat()
         version.update(f'{stat.st_size}-{stat.st_mtime_ns}'.encode())
     return version.hexdigest()[:20]
@@ -117,6 +118,7 @@ def init():
     create table if not exists moderation(item integer primary key);
     create table if not exists marks(uid integer,item integer,primary key(uid,item));
     """)
+    members.init(db())
     if 'popup_notice' not in [row[1] for row in sql('pragma table_info(settings)')]:
         sql("alter table settings add column popup_notice text not null default ''")
     if 'teacher' not in [row[1] for row in sql('pragma table_info(items)')]:
@@ -261,7 +263,7 @@ def protect():
             check(len(times)<(20 if key[1]!='action' else 120),'操作太频繁，请稍后重试',429)
             times.append(now)
     g.token=request.cookies.get('atlas','')
-    g.user=one('select id,alias,admin from users join sessions on users.id=sessions.uid where token=? and expires>unixepoch()',g.token)
+    g.user=one('select id,alias,admin from users join sessions on users.id=sessions.uid join member_info m on m.uid=users.id where m.suspended=0 and token=? and expires>unixepoch()',g.token)
     g.guest=not g.user and request.cookies.get('atlas_guest')=='1'
     if g.guest:
         readable=request.method=='GET' and (request.path in ['/api/state','/api/sync'] or re.fullmatch(r'/api/(item|post)/[0-9]+',request.path))
@@ -325,6 +327,10 @@ def login():
         u=one('select * from users where student=?',student)
         check(u and check_password_hash(u['password'],password),'学号或密码有误',401)
         uid=u['id']
+        sql('begin immediate')
+        check(one('select 1 from users where id=? and password=?',uid,u['password']),'登录信息已变更，请重新登录',401)
+    check(sql('update member_info set last_login=unixepoch() where uid=? and suspended=0',uid).rowcount,
+          '账号已停用。如有疑问，请联系开发者。',403)
     token=secrets.token_urlsafe(36)
     sql('delete from sessions where expires<=unixepoch() or token=?',g.token)
     ttl=86400*(14 if request.form.get('remember') else 1)
@@ -416,7 +422,7 @@ def detail(i):
     x=item(i)
     a=access(x)
     o=order_for(i)
-    return jsonify(id=i,grade=x['grade'] if not g.guest and x['folder'].endswith('/期末资料') else '',canDelete=can_delete_item(x),original=etag(x) if x['owner']==g.uid or g.admin else None,description=x['description'],bio=x['bio'],link=x['link'] if a else None,code=x['code'] if a else None,access=a,order=dict(o) if o else None,comments=comments('item',i))
+    return jsonify(id=i,checkoutPaused=bool(x['price'] and not a and seller_paused(x)),grade=x['grade'] if not g.guest and x['folder'].endswith('/期末资料') else '',canDelete=can_delete_item(x),original=etag(x) if x['owner']==g.uid or g.admin else None,description=x['description'],bio=x['bio'],link=x['link'] if a else None,code=x['code'] if a else None,access=a,order=dict(o) if o else None,comments=comments('item',i))
 from flask import redirect
 from urllib.parse import quote
 def bucket():
@@ -494,11 +500,15 @@ def preview(i):
     ext=x['ext'].lower()
     check(access(x) and not x['link'] and ext in set(images)|{'pdf','doc','docx'})
     return preview_pages(x)
+def seller_paused(x):
+    return one('select 1 from member_info where uid=? and suspended=1',x['owner'])
+
 @app.get('/qr/<int:i>')
 def qr(i):
     x=item(i)
     order=order_for(i)
     check(x['price'] and x['qr'] and (order or x['owner']==g.uid))
+    check(not seller_paused(x),'暂时无法收款，请勿支付。',409)
     if request.args.get('ref'):check(order and order['ref']==request.args['ref'],'订单已变动，请刷新',409)
     if x['qr'].startswith('saved:'):return app.response_class(saved_png(x['owner'],x['qr']),mimetype='image/png')
     return send_file(BLOBS/x['qr'],mimetype='image/png')
@@ -817,6 +827,7 @@ def order():
     sql('begin immediate')
     x=item(number())
     check(x['price'] and x['owner']!=g.uid and x['status']=='public')
+    check(not seller_paused(x),'暂时无法收款，请勿支付。',409)
     if 'price' in request.form:check(str(x['price'])==request.form['price'],'价格已更新，请重新打开资料',409)
     sql('insert or ignore into orders(id,item,buyer,amount,ref) values(?,?,?,?,?)',secrets.randbelow(9*10**14)+10**14,x['id'],g.uid,x['price'],secrets.token_hex(5).upper())
     return done(**dict(order_for(x['id'])))
@@ -980,6 +991,7 @@ def save_contact():
     sql("insert or replace into metadata values('contact',?)",field('contact',350,False))
     sql('update revisions set id=id+1')
     return done()
+members.install(app,db,sql,one,rows,check,done,field,number)
 from support import install
 install(app,globals())
 import codes

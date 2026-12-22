@@ -36,7 +36,12 @@ const fld=(label,name,value='',max=140,req=true,placeholder='',type='text')=>`<l
 const area=(label,name,value='',max=1200,req=false)=>`<label>${label}<textarea rows="3" maxlength="${max}" name="${name}" ${req?'required':''}>${esc(value)}</textarea></label>`
 const logo=()=>`<div class="logo"><img width="42" height="42" src="/static/mark.svg" alt=""><strong>${esc(S.settings.brand)}</strong></div>`
 function toast(s){const t=$('#toast'); (modal.open?modal:document.body).append(t);t.textContent=s;t.classList.add('show');clearTimeout(timer);timer=setTimeout(()=>t.classList.remove('show'),3300)}
-modal.onclose=()=>{document.body.append($('#toast'),$('#connection'))}
+modal.onclose=()=>{
+ document.body.append($('#toast'),$('#connection'))
+ if(!modal.open&&(modal.querySelector('#memberProfile')||modal.querySelector('#directory'))){
+  memberQuery=null;modal.replaceChildren()
+ }
+}
 function dialog(title,body){
  delete modal.dataset.target;delete modal.dataset.id
  document.body.append($('#toast'),$('#connection'));modal.innerHTML=`<div class="modalhead"><h2>${esc(title)}</h2>${btn('close',ic('close'),'','icon','关闭')}</div><div class="modalbody">${body}</div>`
@@ -188,7 +193,7 @@ function auth(){
  ${reg?`<div class="duo">${fld('姓名','name','',40,true,'真实姓名')}${fld('昵称（选填）','alias','',24,false,'对外展示')}</div>`:''}
  <label>学号<span class="withicon">${ic('user')}<input name="student" autocomplete="username" required minlength="4" maxlength="32" placeholder="请输入学号"></span></label>
  <label>密码<span class="withicon">${ic('lock')}<input type="password" name="password" required minlength="8" maxlength="128" autocomplete="${reg?'new':'current'}-password" placeholder="${reg?'至少 8 位字符':'请输入密码'}">${btn('eye',ic('eye'),'','icon','显示密码')}</span></label>
- ${reg?'<label class="check"><input type="checkbox" name="internal" value="yes" required>我确认是北师大学生，承诺不外传资料，同意平台保存姓名和学号用于账号管理。普通成员的互动仅显示昵称。</label>':'<label class="check"><input type="checkbox" name="remember">保持登录 14 天</label>'}
+ ${reg?'<label class="check"><input type="checkbox" name="internal" value="yes" required>我确认是北师大学生，承诺不外传资料，同意平台保存姓名、学号及注册和最近登录时间，用于账号管理。普通成员的互动仅显示昵称。</label>':'<label class="check"><input type="checkbox" name="remember">保持登录 14 天</label>'}
  ${submit(reg?'注册并进入':'登录','arrow')}<button type="button" class="link" data-recovery="request">忘记密码？</button>
  </form><div class="small center">${reg?'已有账号？':'还没有账号？'} ${btn('auth',reg?'返回登录':'立即注册',reg?0:1,'link')}</div>
  ${btn('guest','游客浏览','','link')}<p class="small">游客只能浏览，不能上传或下载资料</p>
@@ -424,7 +429,7 @@ function developer(){
  if(!S.user.admin)return
  const c=S.settings,a=S.items.filter(x=>x.status==='private'),b=S.items.filter(x=>x.errors||x.status==='hidden')
  $('#view').innerHTML=band('开发者工作台','调整站点外观与课程目录，管理资料与价格。',btn('bulkPricing','批量定价','','primary'))+
- `<div class="admin"><section><h2>站点设置</h2><button type="button" class="light" data-recovery="review">密码找回申请</button><form data-form="settings">${fld('站名','brand',c.brand,8)}${fld('副标题','subtitle',c.subtitle,30)}<label>主题色<select name="theme">${opt(['松柏','海蓝','赭石'],c.theme)}</select></label>${boardLink('管理公告栏')+area('弹窗提醒（留空关闭）','popup_notice',c.popup_notice||'',500)}${submit('保存更改')}</form></section>
+ `${memberSummaryBar()}<div class="admin"><section><h2>站点设置</h2><button type="button" class="light" data-recovery="review">密码找回申请</button><form data-form="settings">${fld('站名','brand',c.brand,8)}${fld('副标题','subtitle',c.subtitle,30)}<label>主题色<select name="theme">${opt(['松柏','海蓝','赭石'],c.theme)}</select></label>${boardLink('管理公告栏')+area('弹窗提醒（留空关闭）','popup_notice',c.popup_notice||'',500)}${submit('保存更改')}</form></section>
  <section><h2>站点管理</h2><p>上传后直接发布。在资料详情中可以编辑、退回修改、下架或删除。</p>
  <div class="flex">${btn('contact','开发者信息','','light')}${btn('support','客服反馈 · '+S.unread+' 待回复','','light')}${btn('donate','打赏设置','','light')}</div>
  ${S.bindKey?btn('ownerLink','绑定线上开发者账号','','light'):''}
@@ -441,6 +446,7 @@ function developer(){
  ${fld('下级路径，用 / 分隔','foldername','',160,true,'例如　PPT 课件/公开课')}
  ${submit('新建目录')}</form></section></div>
  <h2>报错与已下架资料</h2>${b.map(row).join('')||empty('暂时没有待处理的资料。')}`
+ refreshMemberStats()
 }
 function review(){dialog('核对本地资料',`<p class="hint">尚未对其他账号开放。请核对文件内容和分享权限。</p>${S.items.filter(x=>x.status==='private').map(row).join('')||empty('没有待核对资料。')}`)}
 function account(){
@@ -594,7 +600,8 @@ async function detail(i){
  let action=''
  if(S.user.guest){action='<p class="notice">游客可浏览资料信息，登录后才能下载或上传。</p>'}else if(d.access){
   action=d.link?`<a class="primary" href="${esc(d.link)}" target="_blank" rel="noreferrer noopener">${ic('link')}打开${x.ext}</a>${d.code?'<p>提取码　'+esc(d.code)+'</p>':''}<small>外部网站 · ${esc(new URL(d.link).hostname)}</small>`:`<a class="primary" href="/file/${i}" download>${ic('dl')}下载 ${x.ext}　${size(x.size)}</a>`
- }else if(!o)action=btn('order',ic('lock')+'微信扫码获取 · '+money(x.price),i,'primary')
+ }else if(d.checkoutPaused)action='<p>暂时无法收款，请勿付款。若已付款，请联系开发者。</p>'+btn('support','联系客服','','link')
+ else if(!o)action=btn('order',ic('lock')+'微信扫码获取 · '+money(x.price),i,'primary')
  else if(o.status==='paid')action=`<p>订单 ${o.ref} 正等待上传者核实，请勿重复付款。</p>`+btn('item','刷新状态',i,'link')
  else action=`<p>用微信扫描上传者的收款码，支付 <b>${money(x.price)}</b>，备注订单号 <b>${o.ref}</b>。</p><img class="qr" src="/qr/${i}?ref=${esc(o.ref)}" alt="上传者提供的微信收款码"><small>请核对收款人及金额。扫码直接付给上传者，平台不代收，需人工核实。</small>${btn('paid','我已付款，通知上传者',o.id+'|'+i+'|'+o.ref,'primary')}`
  dialog(x.title,`${x.reason?'<p class="notice">已退回 · '+esc(x.reason)+'</p>':''}<small>${esc(x.folder.replaceAll('/',' › '))}</small>
@@ -714,6 +721,11 @@ document.addEventListener('click',async e=>{
   if(S.user.guest){dialog('问题反馈','<p>请登录后提交反馈，方便开发者回复。</p>'+btn('logout','前往登录','','primary'));break}
   await helpdesk();break
  case 'donate':await tip();break
+ case 'members':openMembers(v);break
+ case 'memberPage':await fetchMembers(+v);break
+ case 'member':await openMember(v);break
+ case 'memberAction':memberAction(v);break
+ case 'memberCancel':memberAction('');break
  case 'bulkPricing':await bulkPricing();break
  case 'receiptBook':S=await api('state');receiptBook();break
  case 'removeReceipt':

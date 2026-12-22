@@ -23,36 +23,41 @@ function sendBack(i){
 function folderPicker(f){
  const wrap=$('#folderPicker')
  if(!wrap)return
- const selected=f.split('/')
+ const selected=(f||'').split('/')
  wrap.innerHTML=''
  let prefix=''
  for(let i=0;i<7;i++){
-   const choices=children(prefix)
-   if(!choices.length)break
-   const sel=document.createElement('select')
-   const labels=selected[0]==='学科课程'?(selected[1]==='拓展与补充'?['栏目','补充方向','课程','资料类型']:['栏目','入学年级','培养方向','课程大类','具体课程','资料类型']):['栏目',selected[0]==='教学资源'?'教学分类':'教务分类','子分类']
-   const label=document.createElement('label')
-   label.textContent=labels[i]||'子分类'
-   sel.setAttribute('aria-label',label.textContent)
-   sel.innerHTML=opt(choices,selected[i])
-   const base=prefix
-   const before=prefix?prefix+'/':''
-   prefix=before+sel.value
-   sel.onchange=()=>{const next=before+sel.value;folderPicker(S.folders.find(v=>under(v,next))||next)}
-   label.append(sel);wrap.append(label)
+  const choices=children(prefix)
+  if(!choices.length)break
+  const sel=document.createElement('select')
+  const labels=selected[0]==='学科课程'?(selected[1]==='拓展与补充'?['栏目','补充方向','课程','资料类型']:['栏目','入学年级','培养方向','课程大类','具体课程','资料类型']):['栏目',selected[0]==='教学资源'?'教学分类':'教务分类','子分类']
+  const label=document.createElement('label')
+  label.textContent=labels[i]||'子分类'
+  sel.setAttribute('aria-label',label.textContent)
+  sel.required=true
+  const choice=choices.includes(selected[i])?selected[i]:''
+  sel.innerHTML='<option value="">请选择</option>'+opt(choices,choice)
+  sel.value=choice
+  const parent=prefix
+  sel.onchange=()=>folderPicker(sel.value?(parent?parent+'/':'')+sel.value:parent)
+  label.append(sel);wrap.append(label)
+  if(!choice)break
+  prefix+=(prefix?'/':'')+choice
  }
- $('#folderValue').value=prefix
- const exam=prefix.endsWith('/期末资料')
+ const complete=!!prefix&&S.folders.includes(prefix)&&!children(prefix).length
+ $('#folderValue').value=complete?prefix:''
+ const exam=complete&&prefix.endsWith('/期末资料')
  $('#examGrade').hidden=!exam
  $('[name=grade]').disabled=!exam
  if(!exam)$('[name=grade]').value=''
  const trail=$('#folderTrail')
  const custom=$('[name=custom]')
- const syncTrail=()=>{const names=prefix.split('/');if(!custom.disabled&&custom.value.trim())names[names.length-1]=custom.value.trim();trail.textContent=names.join(' › ')}
+ const syncTrail=()=>{const names=prefix.split('/');if(!custom.disabled&&custom.value.trim())names[names.length-1]=custom.value.trim();trail.textContent=complete?names.join(' › '):'请逐级选择分类'}
  custom.oninput=syncTrail
- const other=prefix.endsWith('/其他资料')
+ const other=complete&&prefix.endsWith('/其他资料')
  $('#customWrap').hidden=!other
- custom.disabled=!other;syncTrail()
+ custom.disabled=!other
+ syncTrail()
 }
 
 async function showContact(){

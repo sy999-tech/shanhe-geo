@@ -46,7 +46,7 @@ def revision():
 BACKEND=hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 def release():
     version=hashlib.sha256(BACKEND.encode())
-    for name in ('index.html','static/site.css','static/site.js','static/support.js','static/mark.svg','static/atlas.png'):
+    for name in ('index.html','static/site.css','static/site.js','static/support.js','static/recovery-ui.js','static/mark.svg','static/atlas.png'):
         stat=(BASE/name).stat()
         version.update(f'{stat.st_size}-{stat.st_mtime_ns}'.encode())
     return version.hexdigest()[:20]
@@ -57,7 +57,7 @@ def init():
     create table if not exists sessions(token text primary key,uid integer,expires integer);
     create table if not exists folders(path text primary key);
     create table if not exists settings(id integer primary key,brand text,subtitle text,theme text,notice text);
-    insert or ignore into settings values(1,'山河集','地理教学与学习资料库','松柏','');
+    insert or ignore into settings(id,brand,subtitle,theme,notice) values(1,'山河集','地理教学与学习资料库','松柏','');
     create table if not exists items(id integer primary key,owner integer default 0,title text,folder text,bio text default '',author text default '',description text default '',price integer default 0,ext text,size integer default 0,blob text,source text unique,link text,code text,qr text,status text default 'public',created integer default (unixepoch()),updated integer default (unixepoch()));
     create table if not exists orders(id integer primary key,ref text unique,item integer,buyer integer,amount integer,status text default 'open',created integer default (unixepoch()),unique(item,buyer));
     create table if not exists posts(id integer primary key,owner integer,title text,body text,solved integer default 0,created integer default (unixepoch()));
@@ -65,6 +65,8 @@ def init():
     create table if not exists moderation(item integer primary key);
     create table if not exists marks(uid integer,item integer,primary key(uid,item));
     """)
+    if 'popup_notice' not in [row[1] for row in sql('pragma table_info(settings)')]:
+        sql("alter table settings add column popup_notice text not null default ''")
     if 'teacher' not in [row[1] for row in sql('pragma table_info(items)')]:
         sql("alter table items add column teacher text default ''")
     if 'grade' not in [row[1] for row in sql('pragma table_info(items)')]:
@@ -131,7 +133,13 @@ def protect():
             times.append(now)
     g.token=request.cookies.get('atlas','')
     g.user=one('select id,alias,admin from users join sessions on users.id=sessions.uid where token=? and expires>unixepoch()',g.token)
-    if request.path not in ['/api/sync','/api/state','/api/register','/api/login','/api/seed']:
+    g.guest=not g.user and request.cookies.get('atlas_guest')=='1'
+    if g.guest:
+        readable=request.method=='GET' and (request.path in ['/api/state','/api/sync'] or re.fullmatch(r'/api/(item|post)/[0-9]+',request.path))
+        entry=request.method=='POST' and request.path in ['/api/guest','/api/login','/api/register','/api/logout','/api/recovery-request','/api/recovery-reset']
+        check(readable or entry,'游客只能浏览，请先登录',403)
+        g.user={'id':None,'alias':'游客','admin':0,'guest':True}
+    if request.path not in ['/api/sync','/api/state','/api/register','/api/login','/api/guest','/api/seed','/api/recovery-request','/api/recovery-reset']:
         check(g.user,'请先登录',401)
     if g.user: g.uid,g.admin=g.user['id'],g.user['admin']
 
@@ -151,8 +159,15 @@ def home():
     return (BASE/'index.html').read_text().replace('__RELEASE__',version)
 @app.get('/api/sync')
 def sync():
-    return jsonify(revision=revision(),release=release(),account=g.uid if g.user else 0)
+    return jsonify(revision=revision(),release=release(),account=g.uid if g.user and not g.guest else 0)
 
+
+@app.post('/api/guest')
+def guest_login():
+    check(not g.user or g.guest,'请先退出当前账号',403)
+    r=done()
+    r.set_cookie('atlas_guest','1',httponly=True,samesite='Lax',secure=SECURE)
+    return r
 
 @app.post('/api/login')
 @app.post('/api/register')
@@ -180,12 +195,14 @@ def login():
     sql('insert into sessions values(?,?,unixepoch()+?)',token,uid,ttl)
     r=done()
     r.set_cookie('atlas',token,httponly=True,samesite='Lax',secure=SECURE,max_age=ttl if request.form.get('remember') else None)
+    r.delete_cookie('atlas_guest')
     return r
 @app.post('/api/logout')
 def logout():
     sql('delete from sessions where token=?',g.token)
     r=done()
     r.delete_cookie('atlas')
+    r.delete_cookie('atlas_guest')
     return r
 @app.post('/api/password')
 def password():
@@ -220,23 +237,27 @@ def state():
     unread=one("select count(*) from support where reply=''")[0] if g.admin else 0
     key=DATA/'绑定码'
     bindKey=key.read_text() if g.admin and not CLOUD and key.is_file() else None
-    claimable=bool(CLOUD and not one('select 1 from users where admin=1'))
+    claimable=bool(not g.guest and CLOUD and not one('select 1 from users where admin=1'))
     muted=bool(one('select k from metadata where k=?','notice-v1:'+str(g.uid)))
     return jsonify(muted=muted,unread=unread,claimable=claimable,bindKey=bindKey,revision=rev,user=dict(g.user),settings=conf,folders=[r[0] for r in sql('select path from folders order by rowid')],items=items,posts=posts,orders=orders)
 def order_for(i):
+    if g.guest:return None
     return one('select id,ref,status from orders where item=? and buyer=?',i,g.uid)
 def item(i):
     x=one("select * from items where id=? and status!='deleted'",i)
     check(x,code=404)
+    if g.guest:check(x['status']=='public',code=404)
     if x['status']!='public' and not (g.admin or x['owner']==g.uid):
         o=order_for(i)
         check(x['status']=='hidden' and o and o['status'] in ['paid','confirmed'],code=404)
     return x
 def access(x):
+    if g.guest:return False
     if x['owner']==g.uid or x['price']==0:return True
     o=order_for(x['id'])
     return bool(o and o['status']=='confirmed')
 def can_delete_item(x):
+    if g.guest:return False
     # Imported files and official links belong to the library, even if a
     # developer previously became their payee by approving a local file.
     return bool(g.admin or (x['owner']==g.uid and x['source'] is None))
@@ -538,7 +559,8 @@ def settings():
     check(g.admin)
     theme=field('theme')
     check(theme in ['松柏','海蓝','赭石'])
-    sql('update settings set brand=?,subtitle=?,theme=?,notice=?',field('brand',8),field('subtitle',30),theme,field('notice',200,False))
+    popup=field('popup_notice',500,False) if 'popup_notice' in request.form else one('select popup_notice from settings')['popup_notice']
+    sql('update settings set brand=?,subtitle=?,theme=?,notice=?,popup_notice=?',field('brand',8),field('subtitle',30),theme,field('notice',200,False),popup)
     return done()
 @app.post('/api/folder')
 def addfolder():
@@ -621,6 +643,9 @@ def save_contact():
     return done()
 from support import install
 install(app,globals())
+import recovery
+recovery.install(app, db, sql, one, done, field, check)
+
 if __name__=='__main__':
     if 'bind' in sys.argv:
         with app.app_context():

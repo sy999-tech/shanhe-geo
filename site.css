@@ -268,3 +268,5 @@ footer button+button{margin-left:10px}
 @media(max-width:760px){.mast{margin-bottom:clamp(95px,15svh,180px)}.signup .mast{margin-bottom:48px}.internal{margin:10px 0 16px}}
 
 .internal strong,.rights strong{white-space:nowrap}
+
+.popup-message{white-space:pre-wrap}

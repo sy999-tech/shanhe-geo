@@ -57,9 +57,32 @@ async function load(){
  try{next=await api('state')}finally{loading--}
  if(req!==epoch)return
  S=next;document.title=S.settings.brand+' · 地理资料库';document.body.dataset.theme=S.settings.theme
- if(!S.user){modal.close();page='资料库';reset();auth();return}
- shell()
+ if(!S.user){modal.close();page='资料库';reset();auth();showRecoveryLink();return}
+ shell();showRecoveryLink()
 }
+let popupTimer, popupVisible=null, popupMemory={};
+function schedulePopup(){
+  clearTimeout(popupTimer);
+  popupTimer=setTimeout(()=>{
+    const message=S?.settings?.popup_notice;
+    if(!S?.user || !message || modal.open || (typeof recoveryPending!=='undefined' && recoveryPending))return;
+    const key='shanhe-popup-'+(S.user.id||'guest');
+    let seen=popupMemory[key];
+    try{seen=localStorage.getItem(key)||seen}catch(e){}
+    if(seen===message)return;
+    popupVisible={key,message};
+    dialog('公告提醒',`<p class="popup-message">${esc(message)}</p><div class="flex">${btn('close','我知道了','','primary')}</div>`);
+  },700);
+}
+modal.addEventListener('close',()=>{
+  if(popupVisible){
+    popupMemory[popupVisible.key]=popupVisible.message;
+    try{localStorage.setItem(popupVisible.key,popupVisible.message)}catch(e){}
+    popupVisible=null;
+  }
+  schedulePopup();
+});
+
 const notes=[['冰川河谷','冰川沿山谷运动时，侵蚀谷底和谷壁，留下宽底陡壁的 U 形谷。'],['辫状河流','泥沙在河道中不断堆积，水流遇到沙洲分开又汇合，从高处看就像一条条发辫。'],['山地垂直带谱','从山脚到山顶，气温和水分条件随海拔变化，森林、草甸和冰雪依次出现。']]
 const internalNote='本站暂仅供北京师范大学学生使用。请尊重知识产权，资料仅供校内学习阅读，严禁外传！'
 function rightsReminder(){
@@ -78,23 +101,25 @@ function auth(){
  <label>学号<span class="withicon">${ic('user')}<input name="student" autocomplete="username" required minlength="4" maxlength="32" placeholder="请输入学号"></span></label>
  <label>密码<span class="withicon">${ic('lock')}<input type="password" name="password" required minlength="8" maxlength="128" autocomplete="${reg?'new':'current'}-password" placeholder="${reg?'至少 8 位字符':'请输入密码'}">${btn('eye',ic('eye'),'','icon','显示密码')}</span></label>
  ${reg?'<label class="check"><input type="checkbox" name="internal" value="yes" required>我确认是北师大学生，承诺不外传资料，同意平台保存姓名和学号用于账号管理。普通成员的互动仅显示昵称。</label>':'<label class="check"><input type="checkbox" name="remember">保持登录 14 天</label>'}
- ${submit(reg?'注册并进入':'登录','arrow')}
+ ${submit(reg?'注册并进入':'登录','arrow')}<button type="button" class="link" data-recovery="request">忘记密码？</button>
  </form><div class="small center">${reg?'已有账号？':'还没有账号？'} ${btn('auth',reg?'返回登录':'立即注册',reg?0:1,'link')}</div>
- </section>
+ ${btn('guest','游客浏览','','link')}<p class="small">游客只能浏览，不能上传或下载资料</p>
+</section>
  <div class="fieldnote">${btn('note',ic('compass',25)+'<span>地貌手记</span><i></i>'+notes[scene][0]+ic('more',16))}</div></main>`
 }
 const it=i=>S.items.find(x=>x.id==i)
 const pending=()=>S.items.filter(x=>x.mine&&x.reason).length+(S.unread||0)+S.orders.filter(o=>o.seller&&!o.deleted&&o.status==='paid').length
 function shell(){
  const admin=S.user.admin
- const names=['资料库','互助社区','我的空间',...(admin?['开发者']:[])]
+ const names=['资料库','互助社区',...(S.user.guest?[]:['我的空间']),...(admin?['开发者']:[])]
  root.innerHTML=`<header><div class="wrap top">${logo()}<nav>${names.map(n=>btn('page',n+(n==='我的空间'&&pending()?' · '+pending():''),n,n===page?'active':'')).join('')}</nav>
- <div class="actions">${btn('upload',ic('upload',17)+'上传资料','','primary')}${btn('account',esc([...S.user.alias][0]),'','avatar','账号与退出')}</div></div></header>
- <main class="wrap main">${S.settings.notice?`<p class="notice">${esc(S.settings.notice)}</p>`:''}<div id="view"></div></main>
+ <div class="actions">${S.user.guest?'':btn('upload',ic('upload',17)+'上传资料','','primary')}${S.user.guest?btn('logout','退出游客','','link'):btn('account',esc([...S.user.alias][0]),'','avatar','账号与退出')}</div></div></header>
+ <main class="wrap main">${S.settings.notice?`<section class="notice"><strong>公告</strong> ${esc(S.settings.notice)}</section>`:''}<div id="view"></div></main>
  <footer class="wrap">${ic('mountain')}${esc(S.settings.brand)} · ${esc(S.settings.subtitle)}${btn('contact','开发者信息','','link')}${btn('support','客服与反馈','','link')}${btn('donate','打赏开发者','','link')}${btn('about','资料使用说明','','link')}</footer>`
  if(page==='资料库'||page==='我的空间')library()
  else if(page==='互助社区')community()
  else developer()
+ schedulePopup()
 }
 function band(title,sub,action=''){
  return `<section class="band"><h1>${esc(title)}</h1><p>${esc(sub)}</p>${action}</section>`
@@ -192,7 +217,7 @@ function developer(){
  if(!S.user.admin)return
  const c=S.settings,a=S.items.filter(x=>x.status==='private'),b=S.items.filter(x=>x.errors||x.status==='hidden')
  $('#view').innerHTML=band('开发者工作台','调整站点外观与课程目录，核对本地资料。')+
- `<div class="admin"><section><h2>站点设置</h2><form data-form="settings">${fld('站名','brand',c.brand,8)}${fld('副标题','subtitle',c.subtitle,30)}<label>主题色<select name="theme">${opt(['松柏','海蓝','赭石'],c.theme)}</select></label>${area('站内公告','notice',c.notice,200)}${submit('保存更改')}</form></section>
+ `<div class="admin"><section><h2>站点设置</h2><form data-form="settings">${fld('站名','brand',c.brand,8)}${fld('副标题','subtitle',c.subtitle,30)}<label>主题色<select name="theme">${opt(['松柏','海蓝','赭石'],c.theme)}</select></label>${area('公告栏（留空隐藏）','notice',c.notice,200)+area('弹窗提醒（留空关闭）','popup_notice',c.popup_notice||'',500)}${submit('保存更改')}</form></section>
  <section><h2>站点管理</h2><p>上传后直接发布。在资料详情中可以编辑、退回修改、下架或删除。</p>
  <div class="flex">${btn('contact','开发者信息','','light')}${btn('support','客服反馈 · '+S.unread+' 待回复','','light')}${btn('donate','打赏设置','','light')}</div>
  ${S.bindKey?btn('ownerLink','绑定线上开发者账号','','light'):''}
@@ -204,7 +229,7 @@ function developer(){
 }
 function review(){dialog('核对本地资料',`<p class="hint">尚未对其他账号开放。请核对文件内容和分享权限。</p>${S.items.filter(x=>x.status==='private').map(row).join('')||empty('没有待核对资料。')}`)}
 function account(){
- dialog('账号设置',`<h2>${esc(S.user.alias)}</h2><p>${S.user.admin?'开发者 · 可修改站点与管理资料':'普通成员 · 仅昵称对其他用户可见'}</p><form data-form="password">${fld('原密码','old','',128,true,'','password')}${fld('新密码','password','',128,true,'至少 8 位字符','password')}${submit('修改密码')}</form><hr>${S.claimable?btn('claim','绑定线上开发者','','link'):''}${btn('support','客服与问题反馈','','link')}${btn('donate','打赏开发者','','link')}${btn('logout',ic('exit')+'退出登录','','link')}`)
+ dialog('账号设置',`<h2>${esc(S.user.alias)}</h2><p>${S.user.admin?'开发者 · 可修改站点与管理资料':'普通成员 · 仅昵称对其他用户可见'}</p><form data-form="password">${fld('原密码','old','',128,true,'','password')}${fld('新密码','password','',128,true,'至少 8 位字符','password')}${submit('修改密码')}</form><button type="button" class="link" data-recovery="bind">绑定或更换邮箱</button><hr>${S.claimable?btn('claim','绑定线上开发者','','link'):''}${btn('support','客服与问题反馈','','link')}${btn('donate','打赏开发者','','link')}${btn('logout',ic('exit')+'退出登录','','link')}`)
 }
 function payments(){return `<div class="radios"><label><input type="radio" name="charge" checked value="free">免费共享</label><label><input name="charge" type="radio" value="paid">收费资料</label></div>
  <fieldset id="paybox" hidden disabled><label>价格（元）<input type="number" name="price" min="0.10" max="200" step="0.01" required placeholder="0.10 至 200.00"></label>
@@ -212,7 +237,7 @@ function payments(){return `<div class="radios"><label><input type="radio" name=
  <label class="check"><input type="checkbox" name="rights" value="yes" required>我有权分享或出售此资料，已排除个人作业、隐私信息和未授权内容。</label>`}
 function write(x={},d={}){
  const editing=!!x.id
- const f=x.folder||(S.folders.includes(path)?path:null)||S.folders.find(v=>under(v,path)&&(!group||v.split('/').at(-3)===group)&&(!course||v.split('/').at(-2)===course)&&(!kind||v.split('/').at(-1)===kind))||S.folders[0]
+ const f=editing?(x.folder||''):''
  dialog(editing?'编辑资料':'上传资料',`<form data-form="${editing?'edit':'upload'}" data-id="${x.id||''}">
  ${editing?'<input type="hidden" name="original" value="'+esc(d.original)+'">':''}
  ${fld('资料名称','title',x.title,250,true,'填写课程与资料主题')}
@@ -229,9 +254,9 @@ function write(x={},d={}){
  folderPicker(f)
 }
 function discuss(t,id,arr){
- return `<hr><h3>${t==='post'?'回复':'评论与报错'} · ${arr.length}</h3><form data-form="comment" data-id="${id}" data-target="${t}">
+ return `<hr><h3>${t==='post'?'回复':'评论与报错'} · ${arr.length}</h3>${S.user.guest?'':`<form data-form="comment" data-id="${id}" data-target="${t}">
  <textarea name="body" aria-label="留言" required maxlength="1200" rows="3" placeholder="${t==='post'?'分享线索或回复需求':'留下使用反馈，或说明需要更正的位置'}"></textarea>
- <div class="flex between">${t==='post'?'':`<select name="kind" aria-label="留言类型">${opt(['评论','报错','链接失效'])}</select>`}${submit('发送')}</div></form>
+ <div class="flex between">${t==='post'?'':`<select name="kind" aria-label="留言类型">${opt(['评论','报错','链接失效'])}</select>`}${submit('发送')}</div></form>`}
  ${arr.map(c=>`<div class="comment"><small>${esc(c.author)} · ${day(c.created)} · ${esc(c.kind)}</small>${c.mine||S.user.admin?btn('delete','删除',t+'|'+id+'|'+c.id,'link'):''}<p>${esc(c.body)}</p></div>`).join('')}`
 }
 async function detail(i){
@@ -240,7 +265,7 @@ async function detail(i){
  const d=await api('item/'+i),o=d.order
  const can=x.mine||S.user.admin
  let action=''
- if(d.access){
+ if(S.user.guest){action='<p class="notice">游客可浏览资料信息，登录后才能下载或上传。</p>'}else if(d.access){
   action=d.link?`<a class="primary" href="${esc(d.link)}" target="_blank" rel="noreferrer noopener">${ic('link')}打开${x.ext}</a>${d.code?'<p>提取码　'+esc(d.code)+'</p>':''}<small>外部网站 · ${esc(new URL(d.link).hostname)}</small>`:`<a class="primary" href="/file/${i}" download>${ic('dl')}下载 ${x.ext}　${size(x.size)}</a>`
  }else if(!o)action=btn('order',ic('lock')+'微信扫码获取 · '+money(x.price),i,'primary')
  else if(o.status==='paid')action=`<p>订单 ${o.ref} 正等待上传者核实，请勿重复付款。</p>`+btn('item','刷新状态',i,'link')
@@ -284,6 +309,7 @@ document.addEventListener('change',e=>{
 })
 document.addEventListener('submit',async e=>{
  e.preventDefault()
+ if(S.user?.guest){toast('游客只能浏览，请先登录');return}
  const form=e.target,{form:a,id,target}=form.dataset, data=new FormData(form)
  if(id)data.set('id',id)
  if(target)data.set('target',target)
@@ -312,7 +338,9 @@ document.addEventListener('click',async e=>{
  const {act:a,v}=b.dataset
  b.disabled=true
  try{
+ if(S.user?.guest&&['upload','edit','mark','order','paid','confirm','reject','post','solve','delete','removeItem','visibility','return','mute'].includes(a)){toast('游客只能浏览，请先登录');return}
  switch(a){
+ case 'guest':await api('guest',{});reset();page='资料库';await load();rightsReminder();break
  case 'auth':reg=!!+v;auth();break
  case 'eye':{const input=b.previousElementSibling;input.type=input.type==='password'?'text':'password';b.innerHTML=ic(input.type==='text'?'hide':'eye');b.title=input.type==='text'?'隐藏密码':'显示密码';b.setAttribute('aria-label',b.title);break}
  case 'note':dialog('地貌手记',`<div class="terrain"></div><h2>${notes[scene][0]}</h2><p>${notes[scene][1]}</p>${btn('nextnote','下一篇 '+ic('arrow'),'','link')}`);break

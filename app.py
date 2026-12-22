@@ -80,8 +80,8 @@ def init():
             sql(f'create trigger if not exists revision_{table}_{action} after {action} on {table} begin update revisions set id=id+1{extra}; end')
     folders=json.loads((BASE/'folders.json').read_text()) if (BASE/'folders.json').exists() else ['教学资源/课程标准','教务资料/联系方式','教务资料/综测']
     seeds=[
-    ('学科课程/2023级/地理科学（优师计划）/专业核心课/地理信息系统原理/其他资料','QGIS 培训手册 · 中文版','QGIS 项目组','https://docs.qgis.org/latest/zh-Hans/docs/training_manual/index.html','课程包含制图、矢量分析、栅格地形分析与综合练习。'),
-    ('学科课程/2023级/地理科学（优师计划）/专业核心课/中国地理/其他资料','中国统计年鉴 2024','国家统计局','https://www.stats.gov.cn/sj/ndsj/2024/indexch.htm','可按章节查阅人口、资源与环境等统计数据。'),
+    ('学科课程/专业必修课/专业核心课/地理信息系统原理/其他资料','QGIS 培训手册 · 中文版','QGIS 项目组','https://docs.qgis.org/latest/zh-Hans/docs/training_manual/index.html','课程包含制图、矢量分析、栅格地形分析与综合练习。'),
+    ('学科课程/专业必修课/专业核心课/中国地理/其他资料','中国统计年鉴 2024','国家统计局','https://www.stats.gov.cn/sj/ndsj/2024/indexch.htm','可按章节查阅人口、资源与环境等统计数据。'),
     ('教学资源/地理图片','水循环 · 教学图与过程说明','美国地质调查局','https://www.usgs.gov/water-science-school/water-cycle','英文水循环专题，可用于水文学和中学地理备课。'),
     ('教学资源/课程标准','义务教育地理课程标准（2022 年版）','教育部','https://www.moe.gov.cn/srcsite/A26/s8001/202204/t20220420_619921.html','打开教育部通知，在附件列表中选择地理课程标准。'),
     ('教学资源/课程标准','普通高中地理课程标准（2017 年版 2020 年修订）','教育部','https://www.moe.gov.cn/srcsite/A26/s8001/202006/t20200603_462199.html','打开通知中的课程标准附件，查阅地理学科部分。'),
@@ -90,7 +90,43 @@ def init():
     for f in dict.fromkeys(folders+[s[0] for s in seeds]): sql('insert or ignore into folders values(?)',f)
     for f,t,a,l,d in seeds:
         sql("insert or ignore into items(title,folder,author,link,description,ext,source) values(?,?,?,?,?,'官网',?)",t,f,a,l,d,l)
+    sql("create table if not exists metadata(k text primary key,v text)")
+    if 'cohort' not in [r[1] for r in sql('pragma table_info(items)')]:
+        sql("alter table items add column cohort text default ''")
+    categories=json.loads((BASE/'course_types.json').read_text())
+    if not one("select k from metadata where k='shared-catalog'"):
+        for r in rows("select path from folders where path like '学科课程/%'"):
+            old=r['path']
+            parts=old.split('/')
+            if old.endswith('/待补充培养方案'):
+                sql("update items set folder=? where folder=?",'教务资料/培养方案/'+parts[1]+'/'+parts[2],old)
+            elif len(parts)==6 and parts[1].endswith('级'):
+                typ=categories.get(old.rsplit('/',1)[0],parts[3])
+                major={'专业核心课':'专业必修课','专业基础课':'专业必修课','专业方向课':'专业选修课Ⅰ'}.get(parts[3],parts[3])
+                new='/'.join([parts[0],major,typ,parts[4],parts[5]])
+                sql("insert or ignore into folders values(?)",new)
+                sql("update items set folder=?, cohort=? where folder=?",new,parts[1],old)
+            else:continue
+            sql("delete from folders where path=?",old)
+        sql("insert into metadata values('shared-catalog','1')")
+    sql("""update items set folder='教务资料/培养方案/2023级/地理科学（优师计划）',cohort='2023级'
+           where folder='教务资料/培养方案' and title like '2023%优师计划%'""")
+    sql("update items set folder='教务资料/培养方案/通用与说明' where folder='教务资料/培养方案'")
+    sql("delete from folders where path='教务资料/培养方案'")
+    if not one("select k from metadata where k='catalog-1.2'"):
+        # Only migrate the initial catalog. Keep user uploads and future edits.
+        sql("""update items set folder=case when title like '%北师PPT%' or title like '%模板%' or title like '%模版%'
+               then '教学资源/PPT 课件/PPT 模板' else '教学资源/PPT 课件/教学 PPT' end
+               where folder='教学资源/PPT 课件' and status!='deleted'""")
+        sql("""update items set cohort='',folder='学科课程/专业必修课/专业核心课/地理科学导论/教材'
+               where title like '地理学与生活%' and (source like 'import:%' or source like '/%') and status!='deleted'""")
+        sql("insert into metadata values('catalog-1.2','1')")
+        sql("update settings set notice=? where notice=''",'v1.2 · 课程目录更新，课件按课程打包。\n正在更新部分模块分类、教材售卖和实习岗位。\n忘记密码？用已保存的恢复码重置，或提交申请，由开发者核验身份。')
+    prune_folders()
     db().commit()
+def prune_folders():
+    sql("""delete from folders where (path in ('教学资源/教学设计','教学资源/PPT 课件') or path like '学科课程/拓展与补充/日语/%')
+        and not exists(select 1 from items where folder=folders.path and status!='deleted')""")
 with app.app_context(): init()
 
 def check(ok,msg='没有权限',code=403):
@@ -219,7 +255,7 @@ def state():
     rev=revision()
     conf=dict(one('select * from settings'))
     if not g.user: return jsonify(settings=conf,user=None,revision=rev)
-    items=rows("""select i.id,i.title,i.folder,i.teacher,i.ext,i.size,i.price,i.status,i.created,i.updated,i.owner,
+    items=rows("""select i.id,i.title,i.folder,i.cohort,i.teacher,i.ext,i.size,i.price,i.status,i.created,i.updated,i.owner,
     coalesce(nullif(i.author,''),u.alias,'资料库') author,i.owner=? mine,m.item is not null marked,
     (select count(*) from comments where target='item' and tid=i.id) comments,
     (select count(*) from comments where target='item' and tid=i.id and kind in ('报错','链接失效')) errors
@@ -239,7 +275,7 @@ def state():
     key=DATA/'绑定码'
     bindKey=key.read_text() if g.admin and not CLOUD and key.is_file() else None
     claimable=bool(not g.guest and CLOUD and not one('select 1 from users where admin=1'))
-    muted=bool(one('select k from metadata where k=?','notice-v1:'+str(g.uid)))
+    muted=bool(one('select k from metadata where k=?','notice-v2:'+str(g.uid)))
     return jsonify(muted=muted,unread=unread,claimable=claimable,bindKey=bindKey,revision=rev,user=dict(g.user),settings=conf,folders=[r[0] for r in sql('select path from folders order by rowid')],items=items,posts=posts,orders=orders)
 def order_for(i):
     if g.guest:return None
@@ -265,13 +301,13 @@ def can_delete_item(x):
 def comments(t,i):
     return rows('select c.id,kind,body,created,u.alias author,c.owner=? mine from comments c join users u on c.owner=u.id where target=? and tid=? order by c.id desc',g.uid,t,i)
 def etag(x):
-    return hashlib.sha256(json.dumps([x[k] for k in ('title','folder','teacher','grade','bio','description','link','code','status')]).encode()).hexdigest()
+    return hashlib.sha256(json.dumps([x[k] for k in ('title','folder','teacher','cohort','grade','bio','description','link','code','status')]).encode()).hexdigest()
 @app.get('/api/item/<int:i>')
 def detail(i):
     x=item(i)
     a=access(x)
     o=order_for(i)
-    return jsonify(id=i,grade=x['grade'] if x['folder'].endswith('/期末资料') else '',canDelete=can_delete_item(x),original=etag(x) if x['owner']==g.uid or g.admin else None,description=x['description'],bio=x['bio'],link=x['link'] if a else None,code=x['code'] if a else None,access=a,order=dict(o) if o else None,comments=comments('item',i))
+    return jsonify(id=i,grade=x['grade'] if not g.guest and x['folder'].endswith('/期末资料') else '',canDelete=can_delete_item(x),original=etag(x) if x['owner']==g.uid or g.admin else None,description=x['description'],bio=x['bio'],link=x['link'] if a else None,code=x['code'] if a else None,access=a,order=dict(o) if o else None,comments=comments('item',i))
 from flask import redirect
 from urllib.parse import quote
 def bucket():
@@ -318,10 +354,13 @@ def qr(i):
 
 images={'jpg':'JPEG','jpeg':'JPEG','png':'PNG','gif':'GIF','webp':'WEBP','bmp':'BMP','tiff':'TIFF','tif':'TIFF','avif':'AVIF'}
 allowed=set(images)|{'doc','docx','pdf','ppt','pptx','csv','xlsx','geojson','zip'}
-def save(f,isqr=False):
+def zip_only(f):
+    return f.endswith('/数据') or (f.startswith('学科课程/') and f.endswith('/PPT'))
+def save(f,isqr=False,folder_name=''):
     check(f and f.filename,'请上传微信收款码图片' if isqr else '请选择文件',400)
     ext=Path(f.filename).suffix[1:].lower()
     check(ext in (images if isqr else allowed),'暂不支持该文件格式',400)
+    check(not zip_only(folder_name) or ext=='zip','请将同一课程的课件或同组数据整理为一个 ZIP 压缩包',400)
     stream=f.stream
     size=stream.seek(0,2)
     check(0<size<=(5 if isqr else 100)*1024**2,'收款码限 5 MB，资料限 100 MB，文件不能为空',400)
@@ -345,10 +384,17 @@ def save(f,isqr=False):
         elif ext=='zip':
             with zipfile.ZipFile(stream) as z:
                 valid={'shp','shx','dbf','prj','cpg','sbn','sbx','xml','geojson','json','kml','kmz','gpkg','tif','tiff','csv','xlsx','txt','pdf','png','jpg','jpeg','qgs','qgz','qml','lyr','sld','tfw','grd','asc','bil','hdr','nc','img','ovr','aux','sdf','shp','qix'}
+                slides=folder_name.endswith('/PPT')
+                if slides:valid={'ppt','pptx','pdf','png','jpg','jpeg','txt'}
+                useful=False
                 if not z.infolist() or len(z.infolist())>5000 or sum(y.file_size for y in z.infolist())>1500*1024**2:raise ValueError
                 for y in z.infolist():
-                    if y.is_dir():continue
+                    if y.is_dir() or y.filename.startswith('__MACOSX/') or Path(y.filename).name=='.DS_Store':continue
+                    suffix=Path(y.filename).suffix.lower()
+                    if not slides or suffix in ('.pdf','.ppt','.pptx'):useful=True
+                    if chr(92) in y.filename or ':' in y.filename or (y.external_attr>>16)&0o170000==0o120000:raise ValueError
                     if y.flag_bits&1 or '..' in Path(y.filename).parts or y.filename.startswith(('/','\\')) or y.filename.split('.')[-1].lower() not in valid:raise ValueError
+                if not useful:raise ValueError
         elif ext in ('pptx','docx','xlsx'):
             with zipfile.ZipFile(stream) as z:
                 names=z.namelist()
@@ -357,6 +403,7 @@ def save(f,isqr=False):
         elif not stream.read(16).startswith(b'%PDF-' if ext=='pdf' else bytes.fromhex('d0cf11e0a1b11ae1')): raise ValueError
     except Exception:
         path.unlink(missing_ok=True)
+        if ext=='zip':abort(400,description='请检查 ZIP，课程课件包须含 PPT、PPTX 或 PDF，数据包请只包含数据和配套说明。请勿嵌套压缩包。')
         abort(400,description='文件内容与扩展名不符、图片过大或文件损坏')
     if not isqr:
         check(shutil.disk_usage(BLOBS).free>size+40*1024**2,'站点存储不足，请改用网盘链接',507)
@@ -373,13 +420,22 @@ def link_fields():
 def folder():
     f=field('folder',250)
     check(one('select 1 from folders where path=?',f),'请先选择有效目录',400)
+    check(not f.endswith('/待补充培养方案') and not one("select 1 from folders where instr(path,?)=1",f+'/'),'请选择具体课程和资料类型',400)
     custom=field('custom',24,False)
     if custom:
         check(f.endswith('/其他资料') and re.fullmatch(r'[a-zA-Z0-9一-龥（）()· _+-]{1,24}',custom),'请选择其他资料，并填写不超过 24 字的类别',400)
         parent=f.rsplit('/',1)[0]
         f=parent+'/'+custom
+        check(not one("select 1 from folders where instr(path,?)=1",f+'/'),'该目录已有子分类，请直接选择子分类',400)
         check(one('select count(*) from folders where substr(path,1,?)=?',len(parent)+1,parent+'/')[0]<40 or one('select 1 from folders where path=?',f),'当前课程自定义类别过多，请联系管理员',400)
     return f
+def cohort_value(dest,default=''):
+    if dest.startswith('教务资料/培养方案/'):
+        yr=dest.split('/')[2]
+        return yr if yr.endswith('级') else ''
+    value=request.form.get('cohort',default).strip()
+    check(value in ('','2023级','2024级','2025级','2026级'),'请选择适用年级',400)
+    return value
 def price_cents():
     price=field('price',10,False) or '0'
     check(re.fullmatch(r'\d{1,3}(?:\.\d{1,2})?',price),'价格最多两位小数',400)
@@ -396,6 +452,7 @@ def upload():
     bio=field('bio',500,False)
     desc=field('description',1200,False)
     cents=price_cents()
+    cohort=cohort_value(f)
     file=request.files.get('file')
     link=field('link',1500,False)
     check(bool(link)!=bool(file),'请提供一份文件或一个网盘链接',400)
@@ -406,11 +463,11 @@ def upload():
     try:
         if cents:q=save(request.files.get('qr'),True)[0]
         if file:
-            blob,ext,size=save(file)
+            blob,ext,size=save(file,folder_name=f)
             blob=offload(blob)
         sql('insert or ignore into folders values(?)',f)
         i=sql('insert into items(owner,title,folder,bio,description,price,ext,size,blob,link,code,qr) values(?,?,?,?,?,?,?,?,?,?,?,?)',g.uid,title,f,bio,desc,cents,ext,size,blob,link,code,q).lastrowid
-        sql('update items set teacher=?,grade=? where id=?',field('teacher',70,False),field('grade',50,False) if f.endswith('/期末资料') else '',i)
+        sql('update items set cohort=?,teacher=?,grade=? where id=?',cohort,field('teacher',70,False),field('grade',50,False) if f.endswith('/期末资料') else '',i)
         return done(id=i)
     except Exception:
         for k in [q,blob]:
@@ -426,6 +483,8 @@ def edit():
     t=field('title',250)
     if 'teacher' in request.form:sql('update items set teacher=? where id=?',field('teacher',70,False),x['id'])
     dest=folder()
+    sql('update items set cohort=? where id=?',cohort_value(dest,x['cohort']),x['id'])
+    check(not zip_only(dest) or x['ext'] in ('ZIP','网盘') or dest==x['folder'],'请先将课件或数据打包为 ZIP 后上传',400)
     if not dest.endswith('/期末资料'):sql("update items set grade='' where id=?",x['id'])
     elif 'grade' in request.form:sql('update items set grade=? where id=?',field('grade',50,False),x['id'])
     sql('insert or ignore into folders values(?)',dest)
@@ -563,14 +622,29 @@ def settings():
     popup=field('popup_notice',500,False) if 'popup_notice' in request.form else one('select popup_notice from settings')['popup_notice']
     sql('update settings set brand=?,subtitle=?,theme=?,notice=?,popup_notice=?',field('brand',8),field('subtitle',30),theme,field('notice',200,False),popup)
     return done()
+@app.post('/api/course')
+def add_course():
+    check(g.admin)
+    values=[field(k,40) for k in ('group','category','courseName')]
+    group,cat,name=values
+    check(all('/' not in v and chr(92) not in v and v.isprintable() and v not in ('.','..','待补充培养方案') for v in values),'请检查名称，不要包含斜线',400)
+    key='/'.join(['学科课程',group,cat,name])
+    sql('begin immediate')
+    check(not one('select 1 from folders where instr(path,?)=1',key+'/'),'该课程已存在',409)
+    for suffix in ['PPT','期末资料','教材','数据','其他资料']:
+        sql('insert or ignore into folders values(?)',key+'/'+suffix)
+    prune_folders()
+    sql('update revisions set id=id+1')
+    return done(course=key)
 @app.post('/api/folder')
 def addfolder():
     check(g.admin)
     f=field('path',180)
     parts=f.split('/')
     check(parts[0] in ['教学资源','学科课程','教务资料'] and 2<=len(parts)<=6 and all(s.strip()==s and 0<len(s)<=40 and s not in ('.','..') for s in parts),'请检查目录层级',400)
-    suffixes=['/PPT','/期末资料','/教材','/数据','/其他资料'] if request.form.get('course') and parts[0]=='学科课程' else ['']
-    for s in suffixes:sql('insert or ignore into folders values(?)',f+s)
+    if parts[0]=='学科课程':
+        check(len(parts)==5 and one("select 1 from folders where instr(path,?)=1",f.rsplit('/',1)[0]+'/'),'新增课程请使用「新增课程」',400)
+    sql('insert or ignore into folders values(?)',f)
     return done()
 
 # Limited first import for the owner's existing library. Never expose local
@@ -583,6 +657,62 @@ def seed():
     check(int(one("select v from metadata where k='window'")[0])>time.time(),'导入期已结束')
     db().commit()
     mode=field('mode',12)
+    if mode=='marks':
+        count=0
+        for d in json.loads(field('cohorts',5000,False) or '[]'):
+            check(re.fullmatch('[a-f0-9]{64}',d))
+            sql("update items set cohort='2023级' where source=? and cohort='' and status='public' and folder like '学科课程/%'",'import:'+d)
+        for d,v in json.loads(field('grades',16000)).items():
+            check(re.fullmatch('[a-f0-9]{64}',d) and re.fullmatch(r'综合成绩\s+[0-9.优秀良好中等及格通过合不]{1,8}',v))
+            count+=sql("update items set grade=? where grade='' and source=? and status='public' and folder like '%/期末资料'",v,'import:'+d).rowcount
+        return done(count=count)
+    if mode=='bundle':
+        removed=json.loads(field('originals',15000))
+        check(0<len(removed)<=100 and len(set(removed))==len(removed))
+        check(all(re.fullmatch('[a-f0-9]{64}',d) for d in removed))
+        new=field('replacement',64,False)
+        if new:
+            check(re.fullmatch('[a-f0-9]{64}',new))
+            key='library/'+new
+            size=int(field('size',10))
+            check(bucket().head_object(Bucket=os.environ['BUCKET'],Key=key)['ContentLength']==size)
+        sql('begin immediate')
+        group=[one('select * from items where source=?','import:'+d) for d in removed]
+        check(all(x and x['status']=='public' and not x['price'] and not x['owner'] and not one('select 1 from orders where item=?',x['id']) for x in group),'记录已变动',409)
+        if new:
+            dest=group[0]['folder']
+            check(dest.startswith('学科课程/') and dest.endswith('/PPT') and all(x['folder']==dest for x in group))
+            actual={r[0] for r in sql("select source from items where source like 'import:%' and folder=? and status='public'",dest)}
+            check(actual=={'import:'+d for d in removed},'请核对完整课程',409)
+            first=group[0]['id']
+            teacher=next((x['teacher'] for x in group if x['teacher']),'')
+            sql("""update items set title=?,source=?,ext='ZIP',blob=?,size=?,teacher=?,updated=unixepoch() where id=?""",dest.split('/')[-2]+' · 课程PPT','import:'+new,'s3:'+key,size,teacher,first)
+        else:
+            check(all(x['folder'] in ('教学资源/地理图片','教学资源/教学设计') or x['folder'].startswith('学科课程/拓展与补充/日语/') for x in group))
+        for x in group[1 if new else 0:]:
+            i=x['id']
+            if new:
+                sql("insert or ignore into marks(uid,item) select uid,? from marks where item=?",first,i)
+                sql("update comments set tid=? where target='item' and tid=?",first,i)
+            sql("delete from marks where item=?",i)
+            sql("delete from comments where target='item' and tid=?",i)
+            sql("delete from moderation where item=?",i)
+            sql("delete from returns where item=?",i)
+            sql("""update items set status='deleted',title='',teacher='',folder='',description='',author='',bio='',grade='',size=0,ext='',blob=null,updated=unixepoch() where id=?""",i)
+        for x in group:
+            if x['blob'] and re.fullmatch('s3:library/[a-f0-9]{64}',x['blob']):
+                sql("insert or ignore into metadata values(?,?)",'retired:'+x['source'],x['blob'][3:])
+        prune_folders()
+        return done(changed=len(group))
+    if mode=='cleanup':
+        store=bucket()
+        retired=rows("select k,v from metadata where k like 'retired:%' limit 24")
+        for x in retired:
+            check(re.fullmatch('library/[a-f0-9]{64}',x['v']) and not one('select 1 from items where blob=?','s3:'+x['v']))
+            store.delete_object(Bucket=os.environ['BUCKET'],Key=x['v'])
+            sql('delete from metadata where k=?',x['k'])
+            db().commit()
+        return done(cleaned=len(retired))
     if mode=='profile':
         contact=field('contact',350)
         sql("insert or replace into metadata values('contact',?)",contact)
@@ -594,7 +724,7 @@ def seed():
         sql('update revisions set id=id+1')
         return done(count=count)
     if mode=='audit':
-        return done(items=rows("select source,status,size,grade!='' graded from items where source like 'import:%'"))
+        return done(items=rows("select source,status,size,grade!='' graded,folder from items where source like 'import:%'"))
     if mode=='close':
         sql("update metadata set v='0' where k='window'")
         return done()
@@ -629,7 +759,7 @@ def seed():
 
 @app.post('/api/mute-notice')
 def mute_notice():
-    sql("insert or replace into metadata values(?,'yes')",'notice-v1:'+str(g.uid))
+    sql("insert or replace into metadata values(?,'yes')",'notice-v2:'+str(g.uid))
     sql("update revisions set id=id+1")
     return done()
 @app.get('/api/contact')

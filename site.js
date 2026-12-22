@@ -47,8 +47,9 @@ async function api(url,data){
  if(!res.ok){if(res.status===401&&S?.user){modal.close();await load()}throw Error(j.error||'操作未完成')}
  return j
 }
-let group='',course='',teacher='',kind=''
-function reset(){kind=group=course=teacher=path=q=fmt=cost=sort=tab='';more=30}
+const cohorts=['2023级','2024级','2025级','2026级']
+let subject='',year='',group='',course='',teacher='',kind=''
+function reset(){subject=year=kind=group=course=teacher=path=q=fmt=cost=sort=tab='';more=30}
 let loading=0, epoch=0, pendingUpdate=false, syncing=false
 async function load(){
  const req=++epoch
@@ -86,8 +87,9 @@ modal.addEventListener('close',()=>{
 const notes=[['冰川河谷','冰川沿山谷运动时，侵蚀谷底和谷壁，留下宽底陡壁的 U 形谷。'],['辫状河流','泥沙在河道中不断堆积，水流遇到沙洲分开又汇合，从高处看就像一条条发辫。'],['山地垂直带谱','从山脚到山顶，气温和水分条件随海拔变化，森林、草甸和冰雪依次出现。']]
 const internalNote='本站暂仅供北京师范大学学生使用。请尊重知识产权，资料仅供校内学习阅读，严禁外传！'
 function rightsReminder(){
- if(!S?.user||S.muted||modal.open)return
- dialog('校内使用与知识产权保护',`<div class="rights"><div class="stamp">${ic('shield',34)}</div><h3>本站暂仅供北京师范大学学生使用</h3><p>请尊重作者和授课教师的知识产权。资料仅供校内学习阅读，<strong>严禁外传！</strong></p><p>请勿转发文件或网盘链接、公开转载或转售。上传前请确认有权分享。如发现侵权，请通过客服反馈。</p><div class="flex between">${btn('mute','不再提醒','','link')}${btn('close','我已知悉','','primary')}</div></div>`)
+ if(!S?.user||modal.open)return
+ if(S.muted){openFeedbackLink();return}
+ dialog('校内使用与知识产权保护',`<div class="rights"><div class="stamp">${ic('shield',34)}</div><h3>本站暂仅供北京师范大学学生使用</h3><p>请尊重作者和授课教师的知识产权。资料仅供校内学习阅读，<strong>严禁外传！</strong></p><p>请勿转发文件或网盘链接、公开转载或转售。</p><p class="legal">一经发现资料外传，我们将直接联系授课教师和资料上传者，并启动法律程序。</p><div class="flex between">${S.user.guest?'':btn('mute','不再提醒','','link')}${btn('close','我已知悉','','primary')}</div></div>`)
 }
 function auth(){
  root.innerHTML=`<main class="gate ${reg?'signup':''}">
@@ -114,7 +116,7 @@ function shell(){
  const names=['资料库','互助社区',...(S.user.guest?[]:['我的空间']),...(admin?['开发者']:[])]
  root.innerHTML=`<header><div class="wrap top">${logo()}<nav>${names.map(n=>btn('page',n+(n==='我的空间'&&pending()?' · '+pending():''),n,n===page?'active':'')).join('')}</nav>
  <div class="actions">${S.user.guest?'':btn('upload',ic('upload',17)+'上传资料','','primary')}${S.user.guest?btn('logout','退出游客','','link'):btn('account',esc([...S.user.alias][0]),'','avatar','账号与退出')}</div></div></header>
- <main class="wrap main">${S.settings.notice?`<section class="notice"><strong>公告</strong> ${esc(S.settings.notice)}</section>`:''}<div id="view"></div></main>
+ <main class="wrap main">${S.settings.notice?`<section class="bulletin"><div>${ic('compass',20)}<strong>站点公告</strong></div><p>${esc(S.settings.notice)}</p><a class="link" href="#feedback" data-act="feedback">问题反馈 ${ic('arrow',15)}</a></section>`:''}<div id="view"></div></main>
  <footer class="wrap">${ic('mountain')}${esc(S.settings.brand)} · ${esc(S.settings.subtitle)}${btn('contact','开发者信息','','link')}${btn('support','客服与反馈','','link')}${btn('donate','打赏开发者','','link')}${btn('about','资料使用说明','','link')}</footer>`
  if(page==='资料库'||page==='我的空间')library()
  else if(page==='互助社区')community()
@@ -155,25 +157,34 @@ function renderList(){
  if(academic){
   const courseOf=x=>x.folder.startsWith('学科课程/')&&!x.folder.endsWith('待补充培养方案')?x.folder.split('/').at(-2):''
   const distinct=a=>[...new Set(a.filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh'))
-  const groupOf=x=>courseOf(x)?x.folder.split('/').at(-3):''
+  const groupOf=x=>courseOf(x)?x.folder.split('/')[1]:''
+  const categoryOf=x=>courseOf(x)&&x.folder.split('/').length===5?x.folder.split('/')[2]:''
   const places=S.folders.filter(f=>under(f,path)&&f.startsWith('学科课程/')&&!f.endsWith('待补充培养方案')).map(folder=>({folder}))
   const groups=[...new Set(places.map(groupOf).filter(Boolean))]
   if(!groups.includes(group))group=''
   if(group)list=list.filter(x=>groupOf(x)===group)
-  const courses=group?distinct(places.filter(x=>groupOf(x)===group).map(courseOf)):[]
+  const categories=group?distinct(places.filter(x=>groupOf(x)===group).map(categoryOf)):[]
+  if(!categories.includes(subject))subject=''
+  if(subject)list=list.filter(x=>categoryOf(x)===subject)
+  const courses=group?distinct(places.filter(x=>groupOf(x)===group&&(!subject||categoryOf(x)===subject)).map(courseOf)):[]
   if(!courses.includes(course))course=''
   if(course)list=list.filter(x=>courseOf(x)===course)
   const baseKinds=['PPT','期末资料','教材','数据','其他资料']
-  const types=[...new Set([...baseKinds,...places.filter(y=>(!group||groupOf(y)===group)&&(!course||courseOf(y)===course)).map(y=>y.folder.split('/').at(-1)).filter(v=>v!=='待补充培养方案')])]
+  const types=[...new Set([...baseKinds,...places.filter(y=>(!group||groupOf(y)===group)&&(!subject||categoryOf(y)===subject)&&(!course||courseOf(y)===course)).map(y=>y.folder.split('/').at(-1)).filter(v=>v!=='待补充培养方案')])]
   if(!types.includes(kind))kind=''
   const teachers=distinct(list.map(x=>x.teacher))
   if(teacher!=='未标注教师'&&!teachers.includes(teacher))teacher=''
   if(teacher)list=list.filter(x=>teacher==='未标注教师'?!x.teacher:x.teacher===teacher)
   if(kind)list=list.filter(x=>courseOf(x)&&x.folder.split('/').at(-1)===kind)
-  filters=`<div class="facets"><label>课程大类<select id="group" aria-label="课程大类"><option value="">全部大类</option>${opt(groups,group)}</select></label><label>具体课程<select id="course" aria-label="具体课程" ${group?'':'disabled'}><option value="">${group?'全部课程':'请先选大类'}</option>${opt(courses,course)}</select></label><label>授课教师<select id="teacher" aria-label="授课教师"><option value="">全部教师</option>${opt([...teachers,'未标注教师'],teacher)}</select></label><label>资料类型<select id="kind" aria-label="资料类型"><option value="">全部类别</option>${opt(types,kind)}</select></label>${btn('resetFilters','重置','','link')}</div>`
+  filters=`<div class="facets"><label>课程大类<select id="group" aria-label="课程大类"><option value="">全部大类</option>${opt(groups,group)}</select></label><label>课程类别<select id="subject" ${categories.length?'':'disabled'}><option value="">全部类别</option>${opt(categories,subject)}</select></label><label>具体课程<select id="course" aria-label="具体课程" ${group?'':'disabled'}><option value="">${group?'全部课程':'请先选大类'}</option>${opt(courses,course)}</select></label><label>授课教师<select id="teacher" aria-label="授课教师"><option value="">全部教师</option>${opt([...teachers,'未标注教师'],teacher)}</select></label><label>资料类型<select id="kind" aria-label="资料类型"><option value="">全部类别</option>${opt(types,kind)}</select></label>${btn('resetFilters','重置','','link')}</div>`
+ }
+ if(home){
+  if(year)list=list.filter(x=>x.cohort===year||(!x.cohort&&year==='不限年级'))
+  const years='<label>适用年级<select id="cohort"><option value="">全部年级</option>'+opt([...cohorts,'不限年级'],year)+'</select></label>'
+  filters=filters?filters.replace('<div class="facets">','<div class="facets">'+years):'<div class="facets">'+years+'</div>'
  }
  if(q)list=list.filter(x=>[x.title,x.folder,x.author,x.teacher].join(' ').toLowerCase().includes(q.toLowerCase().trim()))
- if(fmt&&fmt!=='全部格式')list=list.filter(x=>({'数据':['CSV','XLSX','GEOJSON','ZIP'],'文档':['DOCX','DOC'],'PPT':['PPT','PPTX'],'图片':['JPG','JPEG','PNG','WEBP','GIF','BMP','TIF','TIFF','AVIF'],'链接':['网盘','官网']}[fmt]||[fmt]).includes(x.ext))
+ if(fmt&&fmt!=='全部格式')list=list.filter(x=>x.ext==='ZIP'?(fmt==='PPT'?x.folder.endsWith('/PPT')||x.folder.includes('PPT 课件/'):fmt==='数据'&&x.folder.endsWith('/数据')):({'数据':['CSV','XLSX','GEOJSON','ZIP'],'文档':['DOCX','DOC'],'PPT':['PPT','PPTX'],'图片':['JPG','JPEG','PNG','WEBP','GIF','BMP','TIF','TIFF','AVIF'],'链接':['网盘','官网']}[fmt]||[fmt]).includes(x.ext))
  if(cost&&cost!=='全部价格')list=list.filter(x=>!!x.price===(cost==='付费'))
  if(sort==='按名称')list.sort((a,b)=>a.title.localeCompare(b.title,'zh'))
  if(sort==='评论最多')list.sort((a,b)=>b.comments-a.comments)
@@ -183,8 +194,8 @@ function renderList(){
  ${!home?btn('support','客服与问题反馈','','link'):''}
  ${!home&&S.items.some(x=>x.mine&&(stale(x)||x.errors))?'<p class="notice">有资料收到报错，或网盘链接已超过 30 天未更新。请进入「我的上传」核对。</p>':''}
  ${filters}
- ${subs.length&&(!group||parts.length>=4)&&!course&&!teacher&&!kind?`<div class="subgrid">${subs.map(n=>{let p=path+'/'+n;return btn('path',ic('folder',20)+esc(n)+'<small>'+S.items.filter(x=>x.status!=='hidden'&&under(x.folder,p)).length+'</small>',p)}).join('')}</div>`:''}
- ${path==='学科课程'?'<p class="hint">请选择年级和培养方向。2023 级优师计划已按教务部原表整理，其他方向等待对应方案。</p>':''}
+ ${subs.length&&(!group||parts.length>=2)&&(!subject||parts.length>=3)&&!course&&!teacher&&!kind?`<div class="subgrid">${subs.map(n=>{let p=path+'/'+n;return btn('path',ic('folder',20)+esc(n)+'<small>'+S.items.filter(x=>x.status!=='hidden'&&under(x.folder,p)).length+'</small>',p)}).join('')}</div>`:''}
+ ${path==='学科课程'?'<p class="hint">按课程大类、课程类别和课程查找。不同年级共用课程目录，培养方案按年级与方向单独归档。</p>':''}
  <div class="tools"><span>共 ${list.length} 份</span><select aria-label="资料格式" id="fmt">${opt(['全部格式','PPT','文档','PDF','图片','数据','链接'],fmt)}</select><select aria-label="价格" id="cost">${opt(['全部价格','免费','付费'],cost)}</select><select aria-label="排序" id="sort">${opt(['最新发布','最近更新','按名称','评论最多'],sort)}</select></div>
  ${list.slice(0,more).map(row).join('')||empty(q||fmt&&fmt!=='全部格式'||cost&&cost!=='全部价格'?'没有匹配的资料，试试其他筛选条件。':home?'这里还没有资料，欢迎上传第一份。':'这里暂时没有资料。',home?btn('upload','上传资料','','link'):btn('page','浏览资料库','资料库','link'))}
  ${list.length>more?btn('more','加载更多 '+ic('down',16),'','loadmore'):''}`
@@ -193,7 +204,7 @@ const empty=(s,b='')=>`<div class="empty">${ic('mountain',42)}<p>${s}</p>${b}</d
 const stale=x=>x.ext==='网盘'&&Date.now()/1000-x.updated>2592000
 function row(x){
  const typ=x.ext,category=typ==='PDF'?'red':typ.startsWith('PPT')?'orange':typ.startsWith('DOC')?'blue':'green'
- const info=[x.folder.split('/').slice(-2).join(' / '),x.teacher?'授课教师 '+x.teacher:'',x.author,typ,size(x.size)].filter(Boolean).join('　·　')
+ const info=[x.cohort,x.folder.split('/').slice(-2).join(' / '),x.teacher?'授课教师 '+x.teacher:'',x.author,typ,size(x.size)].filter(Boolean).join('　·　')
  return `<article class="row">${btn('item',`<span class="fileicon ${category}">${ic(['网盘','官网'].includes(typ)?'link':'files',23)}</span><span class="meta"><b>${esc(x.title)}</b><small>${esc(info)}</small>${x.reason?'<em>已退回 · '+esc(x.reason)+'</em>':x.status!=='public'?'<em>'+(x.status==='private'?'仅开发者可见 · 待核对':'已下架')+'</em>':''}${stale(x)?'<em>请核对链接有效期</em>':''}${x.errors?'<em>有报错</em>':''}</span><span class="count">${ic('chat',16)}${x.comments}</span><strong class="price ${x.price?'paid':''}">${money(x.price)}</strong>`,x.id,'file')}${btn('mark',ic('mark'),x.id,'icon '+(x.marked?'marked':''),x.marked?'取消收藏':'收藏')}</article>`
 }
 function deletedOrder(o){
@@ -222,9 +233,17 @@ function developer(){
  <div class="flex">${btn('contact','开发者信息','','light')}${btn('support','客服反馈 · '+S.unread+' 待回复','','light')}${btn('donate','打赏设置','','light')}</div>
  ${S.bindKey?btn('ownerLink','绑定线上开发者账号','','light'):''}
  ${a.length?btn('review','本地资料 '+ic('arrow'),'', 'light'):''}
+ <h2>新增课程</h2><form data-form="course">
+ <label>课程大类<input name="group" required maxlength="40" list="majors" placeholder="选择或输入大类"></label>
+ <datalist id="majors">${opt(children('学科课程').filter(v=>v!=='拓展与补充'))}</datalist>
+ <label>课程类别<input name="category" required maxlength="40" list="subjects" placeholder="选择或自定义类别"></label>
+ <datalist id="subjects"></datalist>
+ ${fld('课程名称','courseName','',40,true,'填写具体课程')}
+ <small>自动建立 PPT、期末资料、教材、数据和其他资料。新增后全站同步。</small>
+ ${submit('添加课程')}</form>
  <h2>新建文件夹</h2><form data-form="folder"><label>所属栏目<select name="root">${opt(roots)}</select></label>
- ${fld('下级路径，用 / 分隔','foldername','',160,true,'例如　2024级/地理科学（优师计划）/专业核心课/气候学')}
- <label class="check"><input name="course" type="checkbox" checked>学科课程自动建立 PPT、期末资料、教材、数据、其他资料</label>${submit('新建目录')}</form></section></div>
+ ${fld('下级路径，用 / 分隔','foldername','',160,true,'例如　PPT 课件/公开课')}
+ ${submit('新建目录')}</form></section></div>
  <h2>报错与已下架资料</h2>${b.map(row).join('')||empty('暂时没有待处理的资料。')}`
 }
 function review(){dialog('核对本地资料',`<p class="hint">尚未对其他账号开放。请核对文件内容和分享权限。</p>${S.items.filter(x=>x.status==='private').map(row).join('')||empty('没有待核对资料。')}`)}
@@ -237,14 +256,16 @@ function payments(){return `<div class="radios"><label><input type="radio" name=
  <label class="check"><input type="checkbox" name="rights" value="yes" required>我有权分享或出售此资料，已排除个人作业、隐私信息和未授权内容。</label>`}
 function write(x={},d={}){
  const editing=!!x.id
- const f=editing?(x.folder||''):''
+ const f=editing?(x.folder||''):path||''
+ const targetYear=editing?x.cohort:year
  dialog(editing?'编辑资料':'上传资料',`<form data-form="${editing?'edit':'upload'}" data-id="${x.id||''}">
  ${editing?'<input type="hidden" name="original" value="'+esc(d.original)+'">':''}
  ${fld('资料名称','title',x.title,250,true,'填写课程与资料主题')}
  ${fld('授课教师（选填）','teacher',x.teacher,70,false,'填写教师姓名，方便同学查找')}
- <fieldset class="destination"><h3>保存到</h3><div id="folderPicker"></div><small id="folderTrail"></small><input type="hidden" id="folderValue" name="folder"><label id="customWrap" hidden>自定义类别（选填）<input name="custom" maxlength="24" placeholder="例如　实验指导、真题解析"></label></fieldset>
+ <label id="yrField">适用年级<select name="cohort"><option value="">不限年级</option>${opt(cohorts,targetYear)}</select></label>
+ <fieldset class="destination"><h3>保存到</h3><div id="folderPicker"></div><small id="folderTrail"></small><p id="zipGuide" class="hint" hidden></p><input type="hidden" id="folderValue" name="folder"><label id="customWrap" hidden>自定义类别（选填）<input name="custom" maxlength="24" placeholder="例如　实验指导、真题解析"></label></fieldset>
  ${editing?'':`<div class="radios"><label><input type="radio" name="mode" checked value="file">本地文件</label><label><input type="radio" name="mode" value="link">网盘链接</label></div>
- <label id="filebox" class="drop">PPT、Word、PDF、图片、CSV、XLSX、GeoJSON 或地理数据 ZIP · 限 100 MB<input type="file" name="file" required accept=".ppt,.pptx,.doc,.docx,.pdf,.png,.jpg,.jpeg,.gif,.bmp,.webp,.tif,.tiff,.avif,.csv,.xlsx,.geojson,.zip"></label>`}
+ <label id="filebox" class="drop">PPT、Word、PDF、图片、CSV、XLSX、GeoJSON 或 ZIP · 限 100 MB<input type="file" name="file" required accept=".ppt,.pptx,.doc,.docx,.pdf,.png,.jpg,.jpeg,.gif,.bmp,.webp,.tif,.tiff,.avif,.csv,.xlsx,.geojson,.zip"></label>`}
  ${!editing||x.ext==='网盘'&&x.mine?`<fieldset id="linkbox" ${editing?'':'hidden disabled'}>${fld('网盘链接','link',d.link,1500,true,'https://','url')}${fld('提取码（选填）','code',d.code,120,false)}<small>请及时更新失效链接，每隔 30 天会在站内提醒核对。</small></fieldset>`:''}
  <div id="examGrade" hidden>${fld('期末资料成绩备注（选填，仅详情可见）','grade',d.grade,50,false,'例如　期末成绩 90 或综合成绩 92')}</div>
  ${area('资料说明（选填）','description',d.description)}${area('作者介绍（选填）','bio',d.bio,500)}
@@ -273,7 +294,7 @@ async function detail(i){
  dialog(x.title,`${x.reason?'<p class="notice">已退回 · '+esc(x.reason)+'</p>':''}<small>${esc(x.folder.replaceAll('/',' › '))}</small>
  <div class="flex between"><p>${esc(x.author)} · ${day(x.created)} · ${money(x.price)}</p>${btn('mark',ic('mark')+(x.marked?'已收藏':'收藏'),i,'link '+(x.marked?'marked':''))}</div>
  ${d.grade&&x.folder.endsWith('/期末资料')?'<div class="grade"><b>上传者成绩参考</b><p>'+esc(d.grade)+'</p><small>成绩由上传者提供，仅供参考。</small></div>':''}
- ${x.teacher?'<p>授课教师　'+esc(x.teacher)+'</p>':''}${d.description?'<p>'+esc(d.description)+'</p>':''}${d.bio?'<h3>作者介绍</h3><p>'+esc(d.bio)+'</p>':''}
+ ${x.cohort?'<p>适用年级　'+esc(x.cohort)+'</p>':''}${x.teacher?'<p>授课教师　'+esc(x.teacher)+'</p>':''}${d.description?'<p>'+esc(d.description)+'</p>':''}${d.bio?'<h3>作者介绍</h3><p>'+esc(d.bio)+'</p>':''}
  ${x.status==='private'?'<p class="notice">本地待核对。请检查内容与授权，确认不含作业和个人信息。</p>':''}
  ${x.ext==='网盘'?'<p class="hint">链接更新于 '+day(x.updated)+(stale(x)?'，请及时检查是否有效。':'。失效时请在下方报错。')+'</p>':''}
  ${d.access&&['JPG','JPEG','GIF','PNG','AVIF','WEBP','BMP'].includes(x.ext)?`<a href="/preview/${i}" target="_blank" rel="noopener"><img class="preview" src="/preview/${i}" alt="${esc(x.title)}"></a>`:''}
@@ -291,11 +312,15 @@ async function post(i){
  modal.dataset.target='post';modal.dataset.id=i
 }
 document.addEventListener('input',e=>{
+ if(e.target.name==='group'&&$('#subjects')){
+  $('#subjects').innerHTML=opt(children('学科课程/'+e.target.value.trim()))
+  $('[name=category]').value=''
+ }
  if(e.target.id==='query'){q=e.target.value;more=30;page==='互助社区'?filterPosts():renderList()}
 })
 document.addEventListener('change',e=>{
  const t=e.target
- if(t.id==='kind'){kind=t.value;more=30;renderList()}else if(t.id==='group'){group=t.value;course=teacher=kind='';more=30;renderList()}else if(t.id==='course'||t.id==='teacher'){
+ if(t.id==='subject'){subject=t.value;course=teacher=kind='';more=30;renderList()}else if(t.id==='cohort'){year=t.value;more=30;renderList()}else if(t.id==='kind'){kind=t.value;more=30;renderList()}else if(t.id==='group'){group=t.value;subject=course=teacher=kind='';more=30;renderList()}else if(t.id==='course'||t.id==='teacher'){
  if(t.id==='course'){course=t.value;teacher=kind=''}else teacher=t.value
  more=30;renderList()
  }else if(['fmt','cost','sort'].includes(t.id)){
@@ -329,7 +354,7 @@ document.addEventListener('submit',async e=>{
  else if(a==='post')await post(res.id)
  else modal.close()
  if(a==='register'||a==='login'){await bindOnline();rightsReminder();if(modal.open)return}
- toast(({login:'已登录',register:'注册成功',password:'密码已修改',upload:'资料已发布',visibility:'资料已发布',post:'需求已发布',folder:'目录已建立',comment:'已发送'})[a]||'已保存')
+ toast(({login:'已登录',register:'注册成功',password:'密码已修改',upload:'资料已发布',visibility:'资料已发布',post:'需求已发布',folder:'目录已建立',course:'课程已添加，目录已同步',comment:'已发送'})[a]||'已保存')
  }catch(err){toast(err.message)}finally{b.disabled=false}
 })
 document.addEventListener('click',async e=>{
@@ -348,9 +373,9 @@ document.addEventListener('click',async e=>{
  case 'mute':await api('mute-notice',{});S.muted=true;modal.close();toast('此账号已关闭登录提醒');break
  case 'close':modal.close();break
  case 'page':reset();page=v;await load();window.scrollTo(0,0);break
- case 'path':reset();path=v;if(path.startsWith('学科课程/')&&path.split('/').length>=4)group=path.split('/')[3];library();if(innerWidth<760)$('#results').scrollIntoView({block:'start'});break
+ case 'path':reset();path=v;if(path.startsWith('学科课程/')){group=path.split('/')[1];if(path.split('/').length>=3&&group!=='拓展与补充')subject=path.split('/')[2]};library();if(innerWidth<760)$('#results').scrollIntoView({block:'start'});break
  case 'tab':reset();tab=v;library();break
- case 'resetFilters':kind=group=course=teacher=q=fmt=cost=sort='';more=30;$('#query').value='';renderList();break
+ case 'resetFilters':subject=year=kind=group=course=teacher=q=fmt=cost=sort='';more=30;$('#query').value='';renderList();break
  case 'clear':q='';$('#query').value='';$('#query').focus();page==='互助社区'?filterPosts():renderList();break
  case 'more':more+=30;renderList();break
  case 'refresh':await load();break
@@ -358,14 +383,18 @@ document.addEventListener('click',async e=>{
  case 'edit':S=await api('state');write(it(v),await api('item/'+v));break
  case 'account':account();break
  case 'contact':await showContact();break
- case 'support':await helpdesk();break
+ case 'feedback':
+ case 'support':
+  if(a==='feedback')e.preventDefault()
+  if(S.user.guest){dialog('问题反馈','<p>请登录后提交反馈，方便开发者回复。</p>'+btn('logout','前往登录','','primary'));break}
+  await helpdesk();break
  case 'donate':await tip();break
  case 'clearTip':if(confirm('确认撤下打赏码？')){await api('tip',{clear:'yes'});await tip()}break
  case 'return':sendBack(v);break
  case 'ownerLink':if(confirm('将在新窗口打开山河集线上站。请登录自己的账号并确认绑定。不要转发绑定链接。'))window.open('https://shanhe-geo-production.up.railway.app/#owner='+encodeURIComponent(S.bindKey),'_blank','noopener,noreferrer');break
  case 'claim':dialog('绑定线上开发者',`<form data-form="claim">${fld('本机开发者工作台提供的绑定码','key','',128,true,'','password')}${submit('绑定此账号')}</form>`);break
  case 'logout':await api('logout',{});modal.close();await load();break
- case 'plan':dialog('培养方案','<p>目前已收录北京师范大学（珠海校区）2023 级本科生培养方案 · 地理科学（优师计划）。共 9 组课程，92 个课程与模块。其他年级、公费师范和非师范方向单独管理。</p><a class="link" href="https://geo.bnuzh.edu.cn/jyjx/bksjy/zyjsrcpy/index.htm" target="_blank" rel="noreferrer">查看地理系专业概览 ↗</a>'+btn('planList','查看或上传培养方案','','primary'));break
+ case 'plan':dialog('培养方案','<p>按年级和培养方向归档。已录入 2023 级地理科学（优师计划），其他方向可上传对应方案。</p><a class="link" href="https://geo.bnuzh.edu.cn/jyjx/bksjy/zyjsrcpy/index.htm" target="_blank" rel="noreferrer">查看地理系专业概览 ↗</a>'+btn('planList','查看或上传培养方案','','primary'));break
  case 'planList':modal.close();page='资料库';reset();path='教务资料/培养方案';shell();break
  case 'about':dialog('资料使用说明','<p class="notice">'+internalNote+'</p><h3>分享前请核对</h3><p>只上传有权分享的内容，排除个人作业、成绩、私人联系方式和未授权教材。网盘分享请及时续期，收到报错后可在「我的上传」编辑链接。</p><h3>扫码与核实</h3><p>请先确认资料和收款人信息。上传者在微信核对到账后，进入「我的空间」的「收款核实」放行。遇到问题可在资料页留言，请勿公开支付截图或个人信息。</p><h3>账号信息</h3><p>本平台保存注册时填写的姓名和学号，公开互动仅显示昵称。请勿分享密码，谨慎打开外部链接或含宏文件。</p>');break
  case 'item':await detail(v);break
@@ -409,6 +438,12 @@ async function bindOnline(){
    await api('claim',{key});await load();toast('开发者账号已绑定')
  }
 }
+function openFeedbackLink(){
+ if(location.hash!=='#feedback'||!S?.user||modal.open)return
+ history.replaceState(null,'',location.pathname)
+ document.querySelector('[data-act=feedback],[data-act=support]')?.click()
+}
+modal.addEventListener('close',openFeedbackLink)
 load().then(bindOnline).then(rightsReminder).catch(()=>{if(!S)root.textContent='站点正在连接中，请稍后刷新重试。'})
 
 // Poll a lightweight database revision. Never replace an unfinished submission.

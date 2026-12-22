@@ -39,4 +39,7 @@ function folderPicker(f){
    wrap.append(sel)
  }
  $('#folderValue').value=prefix
+ const other=prefix.startsWith('学科课程/')&&prefix.endsWith('/其他资料')
+ $('#customWrap').hidden=!other
+ $('[name=custom]').disabled=!other
 }

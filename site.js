@@ -47,8 +47,8 @@ async function api(url,data){
  if(!res.ok){if(res.status===401&&S?.user){modal.close();await load()}throw Error(j.error||'操作未完成')}
  return j
 }
-let group='',course='',teacher=''
-function reset(){group=course=teacher=path=q=fmt=cost=sort=tab='';more=30}
+let group='',course='',teacher='',kind=''
+function reset(){kind=group=course=teacher=path=q=fmt=cost=sort=tab='';more=30}
 let loading=0, epoch=0, pendingUpdate=false, syncing=false
 async function load(){
  const req=++epoch
@@ -132,13 +132,17 @@ function renderList(){
   const courses=group?distinct(places.filter(x=>groupOf(x)===group).map(courseOf)):[]
   if(!courses.includes(course))course=''
   if(course)list=list.filter(x=>courseOf(x)===course)
+  const baseKinds=['PPT','期末资料','教材','数据','其他资料']
+  const types=[...new Set([...baseKinds,...places.filter(y=>(!group||groupOf(y)===group)&&(!course||courseOf(y)===course)).map(y=>y.folder.split('/').at(-1)).filter(v=>v!=='待补充培养方案')])]
+  if(!types.includes(kind))kind=''
   const teachers=distinct(list.map(x=>x.teacher))
   if(teacher!=='未标注教师'&&!teachers.includes(teacher))teacher=''
   if(teacher)list=list.filter(x=>teacher==='未标注教师'?!x.teacher:x.teacher===teacher)
-  filters=`<div class="facets"><label>课程大类<select id="group" aria-label="课程大类"><option value="">全部大类</option>${opt(groups,group)}</select></label><label>具体课程<select id="course" aria-label="具体课程" ${group?'':'disabled'}><option value="">${group?'全部课程':'请先选大类'}</option>${opt(courses,course)}</select></label><label>授课教师<select id="teacher" aria-label="授课教师"><option value="">全部教师</option>${opt([...teachers,'未标注教师'],teacher)}</select></label>${btn('resetFilters','重置','','link')}</div>`
+  if(kind)list=list.filter(x=>courseOf(x)&&x.folder.split('/').at(-1)===kind)
+  filters=`<div class="facets"><label>课程大类<select id="group" aria-label="课程大类"><option value="">全部大类</option>${opt(groups,group)}</select></label><label>具体课程<select id="course" aria-label="具体课程" ${group?'':'disabled'}><option value="">${group?'全部课程':'请先选大类'}</option>${opt(courses,course)}</select></label><label>授课教师<select id="teacher" aria-label="授课教师"><option value="">全部教师</option>${opt([...teachers,'未标注教师'],teacher)}</select></label><label>资料类型<select id="kind" aria-label="资料类型"><option value="">全部类别</option>${opt(types,kind)}</select></label>${btn('resetFilters','重置','','link')}</div>`
  }
  if(q)list=list.filter(x=>[x.title,x.folder,x.author,x.teacher].join(' ').toLowerCase().includes(q.toLowerCase().trim()))
- if(fmt&&fmt!=='全部格式')list=list.filter(x=>({'文档':['DOCX','DOC'],'PPT':['PPT','PPTX'],'图片':['JPG','JPEG','PNG','WEBP','GIF','BMP','TIF','TIFF','AVIF'],'链接':['网盘','官网']}[fmt]||[fmt]).includes(x.ext))
+ if(fmt&&fmt!=='全部格式')list=list.filter(x=>({'数据':['CSV','XLSX','GEOJSON','ZIP'],'文档':['DOCX','DOC'],'PPT':['PPT','PPTX'],'图片':['JPG','JPEG','PNG','WEBP','GIF','BMP','TIF','TIFF','AVIF'],'链接':['网盘','官网']}[fmt]||[fmt]).includes(x.ext))
  if(cost&&cost!=='全部价格')list=list.filter(x=>!!x.price===(cost==='付费'))
  if(sort==='按名称')list.sort((a,b)=>a.title.localeCompare(b.title,'zh'))
  if(sort==='评论最多')list.sort((a,b)=>b.comments-a.comments)
@@ -148,9 +152,9 @@ function renderList(){
  ${!home?btn('support','客服与问题反馈','','link'):''}
  ${!home&&S.items.some(x=>x.mine&&(stale(x)||x.errors))?'<p class="notice">有资料收到报错，或网盘链接已超过 30 天未更新。请进入「我的上传」核对。</p>':''}
  ${filters}
- ${subs.length&&(!group||parts.length>=4)&&!course&&!teacher?`<div class="subgrid">${subs.map(n=>{let p=path+'/'+n;return btn('path',ic('folder',20)+esc(n)+'<small>'+S.items.filter(x=>x.status!=='hidden'&&under(x.folder,p)).length+'</small>',p)}).join('')}</div>`:''}
+ ${subs.length&&(!group||parts.length>=4)&&!course&&!teacher&&!kind?`<div class="subgrid">${subs.map(n=>{let p=path+'/'+n;return btn('path',ic('folder',20)+esc(n)+'<small>'+S.items.filter(x=>x.status!=='hidden'&&under(x.folder,p)).length+'</small>',p)}).join('')}</div>`:''}
  ${path==='学科课程'?'<p class="hint">请选择年级和培养方向。2023 级优师计划已按教务部原表整理，其他方向等待对应方案。</p>':''}
- <div class="tools"><span>共 ${list.length} 份</span><select aria-label="资料格式" id="fmt">${opt(['全部格式','PPT','文档','PDF','图片','链接'],fmt)}</select><select aria-label="价格" id="cost">${opt(['全部价格','免费','付费'],cost)}</select><select aria-label="排序" id="sort">${opt(['最新发布','最近更新','按名称','评论最多'],sort)}</select></div>
+ <div class="tools"><span>共 ${list.length} 份</span><select aria-label="资料格式" id="fmt">${opt(['全部格式','PPT','文档','PDF','图片','数据','链接'],fmt)}</select><select aria-label="价格" id="cost">${opt(['全部价格','免费','付费'],cost)}</select><select aria-label="排序" id="sort">${opt(['最新发布','最近更新','按名称','评论最多'],sort)}</select></div>
  ${list.slice(0,more).map(row).join('')||empty(q||fmt&&fmt!=='全部格式'||cost&&cost!=='全部价格'?'没有匹配的资料，试试其他筛选条件。':home?'这里还没有资料，欢迎上传第一份。':'这里暂时没有资料。',home?btn('upload','上传资料','','link'):btn('page','浏览资料库','资料库','link'))}
  ${list.length>more?btn('more','加载更多 '+ic('down',16),'','loadmore'):''}`
 }
@@ -189,7 +193,7 @@ function developer(){
  ${a.length?btn('review','本地资料 '+ic('arrow'),'', 'light'):''}
  <h2>新建文件夹</h2><form data-form="folder"><label>所属栏目<select name="root">${opt(roots)}</select></label>
  ${fld('下级路径，用 / 分隔','foldername','',160,true,'例如　2024级/地理科学（优师计划）/专业核心课/气候学')}
- <label class="check"><input name="course" type="checkbox" checked>学科课程自动建立 PPT、期末资料、教材、其他资料</label>${submit('新建目录')}</form></section></div>
+ <label class="check"><input name="course" type="checkbox" checked>学科课程自动建立 PPT、期末资料、教材、数据、其他资料</label>${submit('新建目录')}</form></section></div>
  <h2>报错与已下架资料</h2>${b.map(row).join('')||empty('暂时没有待处理的资料。')}`
 }
 function review(){dialog('核对本地资料',`<p class="hint">尚未对其他账号开放。请核对文件内容和分享权限。</p>${S.items.filter(x=>x.status==='private').map(row).join('')||empty('没有待核对资料。')}`)}
@@ -202,14 +206,14 @@ function payments(){return `<div class="radios"><label><input type="radio" name=
  <label class="check"><input type="checkbox" name="rights" value="yes" required>我有权分享或出售此资料，已排除个人作业、隐私信息和未授权内容。</label>`}
 function write(x={},d={}){
  const editing=!!x.id
- const f=x.folder||S.folders.find(v=>under(v,path)&&(!group||v.split('/').at(-3)===group)&&(!course||v.split('/').at(-2)===course))||S.folders[0]
+ const f=x.folder||S.folders.find(v=>under(v,path)&&(!group||v.split('/').at(-3)===group)&&(!course||v.split('/').at(-2)===course)&&(!kind||v.split('/').at(-1)===kind))||S.folders[0]
  dialog(editing?'编辑资料':'上传资料',`<form data-form="${editing?'edit':'upload'}" data-id="${x.id||''}">
  ${editing?'<input type="hidden" name="original" value="'+esc(d.original)+'">':''}
  ${fld('资料名称','title',x.title,250,true,'填写课程与资料主题')}
  ${fld('授课教师（选填）','teacher',x.teacher,70,false,'填写教师姓名，方便同学查找')}
- <fieldset><label>保存到</label><div id="folderPicker"></div><input type="hidden" id="folderValue" name="folder"></fieldset>
+ <fieldset><label>保存到</label><div id="folderPicker"></div><input type="hidden" id="folderValue" name="folder"><label id="customWrap" hidden>自定义类别（选填）<input name="custom" maxlength="24" placeholder="例如　实验指导、真题解析"></label></fieldset>
  ${editing?'':`<div class="radios"><label><input type="radio" name="mode" checked value="file">本地文件</label><label><input type="radio" name="mode" value="link">网盘链接</label></div>
- <label id="filebox" class="drop">PPT、Word、PDF 或常见图片 · 限 100 MB<input type="file" name="file" required accept=".ppt,.pptx,.doc,.docx,.pdf,.png,.jpg,.jpeg,.gif,.bmp,.webp,.tif,.tiff,.avif"></label>`}
+ <label id="filebox" class="drop">PPT、Word、PDF、图片、CSV、XLSX、GeoJSON 或地理数据 ZIP · 限 100 MB<input type="file" name="file" required accept=".ppt,.pptx,.doc,.docx,.pdf,.png,.jpg,.jpeg,.gif,.bmp,.webp,.tif,.tiff,.avif,.csv,.xlsx,.geojson,.zip"></label>`}
  ${!editing||x.ext==='网盘'&&x.mine?`<fieldset id="linkbox" ${editing?'':'hidden disabled'}>${fld('网盘链接','link',d.link,1500,true,'https://','url')}${fld('提取码（选填）','code',d.code,120,false)}<small>请及时更新失效链接，每隔 30 天会在站内提醒核对。</small></fieldset>`:''}
  ${area('资料说明（选填）','description',d.description)}${area('作者介绍（选填）','bio',d.bio,500)}
  ${editing?'':`${payments()}`}
@@ -258,8 +262,8 @@ document.addEventListener('input',e=>{
 })
 document.addEventListener('change',e=>{
  const t=e.target
- if(t.id==='group'){group=t.value;course=teacher='';more=30;renderList()}else if(t.id==='course'||t.id==='teacher'){
- if(t.id==='course'){course=t.value;teacher=''}else teacher=t.value
+ if(t.id==='kind'){kind=t.value;more=30;renderList()}else if(t.id==='group'){group=t.value;course=teacher=kind='';more=30;renderList()}else if(t.id==='course'||t.id==='teacher'){
+ if(t.id==='course'){course=t.value;teacher=kind=''}else teacher=t.value
  more=30;renderList()
  }else if(['fmt','cost','sort'].includes(t.id)){
  fmt=$('#fmt').value;cost=$('#cost').value;sort=$('#sort').value;more=30;renderList()
@@ -308,7 +312,7 @@ document.addEventListener('click',async e=>{
  case 'page':reset();page=v;await load();window.scrollTo(0,0);break
  case 'path':reset();path=v;if(path.startsWith('学科课程/')&&path.split('/').length>=4)group=path.split('/')[3];library();if(innerWidth<760)$('#results').scrollIntoView({block:'start'});break
  case 'tab':reset();tab=v;library();break
- case 'resetFilters':group=course=teacher=q=fmt=cost=sort='';more=30;$('#query').value='';renderList();break
+ case 'resetFilters':kind=group=course=teacher=q=fmt=cost=sort='';more=30;$('#query').value='';renderList();break
  case 'clear':q='';$('#query').value='';$('#query').focus();page==='互助社区'?filterPosts():renderList();break
  case 'more':more+=30;renderList();break
  case 'refresh':await load();break

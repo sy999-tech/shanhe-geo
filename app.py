@@ -114,7 +114,7 @@ def protect():
     check(request.host.split(':')[0] in os.getenv('ATLAS_HOSTS','127.0.0.1,localhost').split(',')+[os.getenv('RAILWAY_PUBLIC_DOMAIN','')],'站点地址无效')
     if CLOUD and not os.getenv('RAILWAY_VOLUME_MOUNT_PATH'):
         abort(503,description='正在配置持久存储，暂不接受注册和上传。')
-    if request.method=='POST':
+    if request.method=='POST' and request.path!='/api/seed':
         check(request.headers.get('X-Atlas')=='1')
         origin=request.headers.get('Origin')
         if origin: check(urlsplit(origin).netloc==request.host and urlsplit(origin).scheme in ['http','https'])
@@ -128,7 +128,7 @@ def protect():
             times.append(now)
     g.token=request.cookies.get('atlas','')
     g.user=one('select id,alias,admin from users join sessions on users.id=sessions.uid where token=? and expires>unixepoch()',g.token)
-    if request.path not in ['/api/sync','/api/state','/api/register','/api/login']:
+    if request.path not in ['/api/sync','/api/state','/api/register','/api/login','/api/seed']:
         check(g.user,'请先登录',401)
     if g.user: g.uid,g.admin=g.user['id'],g.user['admin']
 
@@ -290,7 +290,7 @@ def qr(i):
     return send_file(BLOBS/x['qr'],mimetype='image/png')
 
 images={'jpg':'JPEG','jpeg':'JPEG','png':'PNG','gif':'GIF','webp':'WEBP','bmp':'BMP','tiff':'TIFF','tif':'TIFF','avif':'AVIF'}
-allowed=set(images)|{'doc','docx','pdf','ppt','pptx'}
+allowed=set(images)|{'doc','docx','pdf','ppt','pptx','csv','xlsx','geojson','zip'}
 def save(f,isqr=False):
     check(f and f.filename,'请上传微信收款码图片' if isqr else '请选择文件',400)
     ext=Path(f.filename).suffix[1:].lower()
@@ -312,10 +312,20 @@ def save(f,isqr=False):
                     im.thumbnail((1400,1400))
                     im.save(path,format='PNG',exif=b'')
                 else: im.verify()
-        elif ext in ('pptx','docx'):
+        elif ext in ('csv','geojson'):
+            beginning=stream.read(4096)
+            if b'\x00' in beginning or ext=='geojson' and not beginning.lstrip().startswith(b'{'):raise ValueError
+        elif ext=='zip':
+            with zipfile.ZipFile(stream) as z:
+                valid={'shp','shx','dbf','prj','cpg','sbn','sbx','xml','geojson','json','kml','kmz','gpkg','tif','tiff','csv','xlsx','txt','pdf','png','jpg','jpeg','qgs','qgz','qml','lyr','sld','tfw','grd','asc','bil','hdr','nc','img','ovr','aux','sdf','shp','qix'}
+                if not z.infolist() or len(z.infolist())>5000 or sum(y.file_size for y in z.infolist())>1500*1024**2:raise ValueError
+                for y in z.infolist():
+                    if y.is_dir():continue
+                    if y.flag_bits&1 or '..' in Path(y.filename).parts or y.filename.startswith(('/','\\')) or y.filename.split('.')[-1].lower() not in valid:raise ValueError
+        elif ext in ('pptx','docx','xlsx'):
             with zipfile.ZipFile(stream) as z:
                 names=z.namelist()
-                main='ppt/presentation.xml' if ext=='pptx' else 'word/document.xml'
+                main={'pptx':'ppt/presentation.xml','docx':'word/document.xml','xlsx':'xl/workbook.xml'}[ext]
                 if main not in names or '[Content_Types].xml' not in names or any(n.lower().endswith('vbaproject.bin') for n in names): raise ValueError
         elif not stream.read(16).startswith(b'%PDF-' if ext=='pdf' else bytes.fromhex('d0cf11e0a1b11ae1')): raise ValueError
     except Exception:
@@ -336,6 +346,12 @@ def link_fields():
 def folder():
     f=field('folder',250)
     check(one('select 1 from folders where path=?',f),'请先选择有效目录',400)
+    custom=field('custom',24,False)
+    if custom:
+        check(f.startswith('学科课程/') and f.endswith('/其他资料') and re.fullmatch(r'[a-zA-Z0-9一-龥（）()· _+-]{1,24}',custom),'请选择课程下的其他资料，并填写不超过 24 字的类别',400)
+        parent=f.rsplit('/',1)[0]
+        f=parent+'/'+custom
+        check(one('select count(*) from folders where substr(path,1,?)=?',len(parent)+1,parent+'/')[0]<40 or one('select 1 from folders where path=?',f),'当前课程自定义类别过多，请联系管理员',400)
     return f
 def price_cents():
     price=field('price',10,False) or '0'
@@ -365,6 +381,7 @@ def upload():
         if file:
             blob,ext,size=save(file)
             blob=offload(blob)
+        sql('insert or ignore into folders values(?)',f)
         i=sql('insert into items(owner,title,folder,bio,description,price,ext,size,blob,link,code,qr) values(?,?,?,?,?,?,?,?,?,?,?,?)',g.uid,title,f,bio,desc,cents,ext,size,blob,link,code,q).lastrowid
         sql('update items set teacher=? where id=?',field('teacher',70,False),i)
         return done(id=i)
@@ -381,7 +398,9 @@ def edit():
     check(x['owner']==g.uid or g.admin)
     t=field('title',250)
     if 'teacher' in request.form:sql('update items set teacher=? where id=?',field('teacher',70,False),x['id'])
-    sql('update items set title=?,folder=?,bio=?,description=? where id=?',t,folder(),field('bio',500,False),field('description',1200,False),x['id'])
+    dest=folder()
+    sql('insert or ignore into folders values(?)',dest)
+    sql('update items set title=?,folder=?,bio=?,description=? where id=?',t,dest,field('bio',500,False),field('description',1200,False),x['id'])
     if x['owner']==g.uid and one('select 1 from returns where item=?',x['id']):
         amount=price_cents() if 'price' in request.form else x['price']
         check(amount==0 or x['qr'],'免费资料暂不能转为收费',400)
@@ -490,7 +509,7 @@ def delete_item(i):
     db().commit()
     # Only remove randomly named service copies. Never follow or unlink source.
     for key in (x['blob'],x['qr']):
-        if key and re.fullmatch('s3:[0-9a-f]{48}',key):
+        if key and re.fullmatch('s3:(?:[0-9a-f]{48}|library/[0-9a-f]{64})',key):
             try:bucket().delete_object(Bucket=os.environ['BUCKET'],Key=key[3:])
             except Exception:app.logger.exception('Bucket cleanup failed for %s',i)
         if key and re.fullmatch('[0-9a-f]{48}',key):
@@ -520,9 +539,52 @@ def addfolder():
     f=field('path',180)
     parts=f.split('/')
     check(parts[0] in ['教学资源','学科课程','教务资料'] and 2<=len(parts)<=6 and all(s.strip()==s and 0<len(s)<=40 and s not in ('.','..') for s in parts),'请检查目录层级',400)
-    suffixes=['/PPT','/期末资料','/教材','/其他资料'] if request.form.get('course') and parts[0]=='学科课程' else ['']
+    suffixes=['/PPT','/期末资料','/教材','/数据','/其他资料'] if request.form.get('course') and parts[0]=='学科课程' else ['']
     for s in suffixes:sql('insert or ignore into folders values(?)',f+s)
     return done()
+
+# Limited first import for the owner's existing library. Never expose local
+# paths, original identifiers, credentials, or attachments through Git.
+@app.post('/api/seed')
+def seed():
+    auth=request.headers.get('X-Import-Key','')
+    check(CLOUD and secrets.compare_digest(hashlib.sha256(auth.encode()).hexdigest(),'fc61b0ca01f195488318e3bcab28cb39632e6d7a51e92c136d64a9b007dfbb3a'))
+    sql("insert or ignore into metadata values('window',unixepoch()+172800)")
+    check(int(one("select v from metadata where k='window'")[0])>time.time(),'导入期已结束')
+    db().commit()
+    mode=field('mode',12)
+    if mode=='close':
+        sql("update metadata set v='0' where k='window'")
+        return done()
+    digest=field('digest',64)
+    check(re.fullmatch('[a-f0-9]{64}',digest))
+    source='import:'+digest
+    if one('select 1 from items where source=?',source):return done(skip=True)
+    check(one("select count(*) from items where source like 'import:%'")[0]<1600)
+    t=field('title',255)
+    f=field('folder',250)
+    ext=field('ext',10)
+    check(ext.lower() in allowed and one('select path from folders where path=?',f))
+    size=int(field('size',10))
+    check(0<size<=600*1024**2)
+    key='library/'+digest
+    if mode=='begin' and os.getenv('BUCKET'):
+        url=bucket().generate_presigned_url('put_object',Params={'Bucket':os.environ['BUCKET'],'Key':key,'ContentLength':size},ExpiresIn=1800)
+        return done(url=url)
+    if mode=='finish' and os.getenv('BUCKET'):
+        info=bucket().head_object(Bucket=os.environ['BUCKET'],Key=key)
+        check(info['ContentLength']==size)
+        blob='s3:'+key
+    else:
+        check(mode=='local' and size<25*1024**2 and shutil.disk_usage(BLOBS).free>size+180*1024**2,'请配置对象存储',507)
+        file=request.files.get('file')
+        check(file and hashlib.sha256(file.read()).hexdigest()==digest)
+        file.seek(0)
+        blob=secrets.token_hex(24)
+        file.save(BLOBS/blob)
+    i=sql("insert into items(title,folder,author,source,ext,size,blob,teacher) values(?,?,?,?,?,?,?,?)",t,f,field('author',80),source,ext,size,blob,field('teacher',70,False)).lastrowid
+    return done(id=i)
+
 from support import install
 install(app,globals())
 if __name__=='__main__':

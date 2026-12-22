@@ -211,6 +211,7 @@ def password():
     check(8<=len(p)<=128 and p.strip(),'新密码至少 8 位',400)
     sql('update users set password=? where id=?',generate_password_hash(p),g.uid)
     sql('delete from sessions where uid=? and token!=?',g.uid,g.token)
+    sql('delete from recovery_codes where uid=?',g.uid)
     return done()
 @app.get('/api/state')
 def state():
@@ -643,8 +644,8 @@ def save_contact():
     return done()
 from support import install
 install(app,globals())
-import recovery
-recovery.install(app, db, sql, one, done, field, check)
+import codes
+codes.install(app, db, sql, one, done, field, check)
 
 if __name__=='__main__':
     if 'bind' in sys.argv:

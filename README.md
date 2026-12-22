@@ -12,12 +12,12 @@
 
 网页每 3 秒检查变更，断线后重连。多设备须使用同一个部署地址。修改程序后，只有在新版本成功部署后才会触发客户端更新。
 
-## 邮箱绑定与找回
-部署环境需配置 PUBLIC_BASE_URL（网站 HTTPS 根地址）、MAIL_HOST、MAIL_PORT（默认 587，465 为 SSL）、MAIL_USER、MAIL_PASSWORD 和 MAIL_FROM。请通过部署平台的密钥管理设置，不要写入源码。未配置时邮箱功能不可用。用户须先登录并验证邮箱，才能使用邮箱重置密码；旧账户不会自动绑定。
+## 恢复码找回
+登录后在账号设置生成恢复码并安全保存，只显示一次。生成新码会使旧码失效。使用任一码重置后所有码和登录会话失效；修改密码也会使码失效。未预存恢复码的账号不能通过此方式找回。无需 SMTP。
 
 ## 隔离测试
-在项目根目录运行：
+先按 Dockerfile 构造运行目录（将静态资源放入 static/，并复制 tests/），然后在该目录运行：
 
     for f in tests/test_guest.py tests/test_shanhe_notice.py tests/test_shanhe_recovery.py; do env -i PATH="$PATH" PYTHONPATH=. python3 "$f" || break; done
 
-测试使用临时数据库和模拟邮件，不连接生产数据库、不发送真实邮件。
+测试使用临时数据库，不连接生产数据库。

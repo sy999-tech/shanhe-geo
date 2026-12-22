@@ -229,7 +229,7 @@ function developer(){
 }
 function review(){dialog('核对本地资料',`<p class="hint">尚未对其他账号开放。请核对文件内容和分享权限。</p>${S.items.filter(x=>x.status==='private').map(row).join('')||empty('没有待核对资料。')}`)}
 function account(){
- dialog('账号设置',`<h2>${esc(S.user.alias)}</h2><p>${S.user.admin?'开发者 · 可修改站点与管理资料':'普通成员 · 仅昵称对其他用户可见'}</p><form data-form="password">${fld('原密码','old','',128,true,'','password')}${fld('新密码','password','',128,true,'至少 8 位字符','password')}${submit('修改密码')}</form><button type="button" class="link" data-recovery="bind">绑定或更换邮箱</button><hr>${S.claimable?btn('claim','绑定线上开发者','','link'):''}${btn('support','客服与问题反馈','','link')}${btn('donate','打赏开发者','','link')}${btn('logout',ic('exit')+'退出登录','','link')}`)
+ dialog('账号设置',`<h2>${esc(S.user.alias)}</h2><p>${S.user.admin?'开发者 · 可修改站点与管理资料':'普通成员 · 仅昵称对其他用户可见'}</p><form data-form="password">${fld('原密码','old','',128,true,'','password')}${fld('新密码','password','',128,true,'至少 8 位字符','password')}${submit('修改密码')}</form><p class="hint">修改密码后原恢复码失效，请重新生成并保存。</p><button type="button" class="link" data-recovery="bind">生成恢复码</button><hr>${S.claimable?btn('claim','绑定线上开发者','','link'):''}${btn('support','客服与问题反馈','','link')}${btn('donate','打赏开发者','','link')}${btn('logout',ic('exit')+'退出登录','','link')}`)
 }
 function payments(){return `<div class="radios"><label><input type="radio" name="charge" checked value="free">免费共享</label><label><input name="charge" type="radio" value="paid">收费资料</label></div>
  <fieldset id="paybox" hidden disabled><label>价格（元）<input type="number" name="price" min="0.10" max="200" step="0.01" required placeholder="0.10 至 200.00"></label>

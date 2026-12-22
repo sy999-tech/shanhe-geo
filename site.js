@@ -2,6 +2,7 @@
 const $=s=>document.querySelector(s), root=$('#app'), modal=$('#modal')
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const paths={
+ broadcast:'M3 9v6h4l12 4V5L7 9H3ZM7 9v6m-2 0 1 5h3l-1-5m13-6q2 3 0 6',
  user:'M20 21v-2a8 6 0 0 0-16 0v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
  lock:'M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2M8 10V7a4 4 0 1 1 8 0v3M12 14v3',
  eye:'M2 12Q12-4 22 12 12 28 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',hide:'M3 3l18 18M4 7 2 12q7 10 15 6M8 6q8-4 14 6l-2 3',
@@ -93,7 +94,7 @@ function rightsReminder(){
 }
 function auth(){
  root.innerHTML=`<main class="gate ${reg?'signup':''}">
- <div class="mast">${logo()}<p>${esc(S.settings.subtitle)}</p></div>
+ <div class="mast">${logo()}<p>${esc(S.settings.subtitle)}</p>${signature()}</div>
  <section class="paper">
  <div class="tabs">${['登录','注册'].map((s,i)=>btn('auth',s,i,+reg===i?'active':'')).join('')}</div>
  <h1>${reg?'创建账号':'欢迎回来'}</h1>
@@ -111,20 +112,76 @@ function auth(){
 }
 const it=i=>S.items.find(x=>x.id==i)
 const pending=()=>S.items.filter(x=>x.mine&&x.reason).length+(S.unread||0)+S.orders.filter(o=>o.seller&&!o.deleted&&o.status==='paid').length
+function signature(){
+ return S.settings.credit?'<small class="signature">2023级地理科学'+esc(S.settings.credit)+'</small>':''
+}
+function byline(x){
+ if(!x.curator)return x.author
+ return (x.author&&x.author!==x.curator?x.author+' · ':'')+x.curator+' 整理'
+}
+const boardHash='#announcements'
+function boardLink(label='站点公告'){
+ return `<a class="board-jump" href="${boardHash}">${ic('broadcast',19)}<strong>${label}</strong>${ic('more',14)}</a>`
+}
+function board(){
+ const news=S.announcements||[], admin=S.user.admin
+ $('#view').innerHTML=`<section class="board-title band">
+ <h1>公告栏</h1><p>山河集的功能更新与使用提醒</p>
+ ${admin?btn('editNews',ic('plus',17)+'发布公告','','primary'):''}</section>
+ <div class="board-body">
+ <section aria-label="公告列表">
+ ${news.map((n,i)=>`<article class="dispatch">
+ <div class="dispatch-meta">${!i?'<b>最新公告</b>':'<span>往期公告</span>'}<time>${day(n.created)}</time></div>
+ <h2>${esc(n.title)}</h2>${n.body?`<p>${esc(n.body)}</p>`:''}
+ <div class="dispatch-foot"><small>${esc(S.settings.brand)}${S.settings.credit?' · '+esc(S.settings.credit):''}</small>
+ ${admin?`<div class="flex">${btn('editNews',ic('edit',15)+'编辑',n.id,'link')}${btn('removeNews','撤下',n.id,'link')}</div>`:''}</div>
+ </article>`).join('')||empty('暂时没有公告')}
+ </section>
+ <section class="board-guide"><h2>常用入口</h2>
+ <a class="board-tool" href="#feedback" data-act="feedback">${ic('chat',19)}问题反馈${ic('arrow',16)}</a>
+ ${btn('about',ic('shield')+'资料使用说明'+ic('more',16),'','board-tool')}
+ ${btn('recoveryGuide',ic('lock')+'如何找回密码'+ic('more',16),'','board-tool')}
+ <small>目前网站由作者一人运营，回复可能不及时，敬请谅解。</small></section></div>`
+}
+function editNews(id){
+ const n=S.announcements.find(x=>x.id==id)
+ if(id&&!n)return toast('该公告已撤下')
+ dialog(n?'编辑公告':'发布公告',`<form data-form="announcement" data-id="${n?.id||''}">
+ <input type="hidden" name="action" value="${n?'edit':'add'}">
+ <input type="hidden" name="version" value="${n?.version||''}">
+ ${fld('公告标题','title',n?.title,100,true,'例如　v1.3 · 新增实习岗位')}
+ ${area('正文','body',n?.body,3000)}
+ <small>最新公告会同步显示在首页，所有成员和游客均可阅读。</small>
+ ${submit(n?'保存修改':'发布公告')}</form>`)
+}
+function navigate(pageName){
+ if(pageName==='公告栏'&&location.hash!==boardHash)history.pushState(null,'',boardHash)
+ if(pageName!=='公告栏'&&location.hash===boardHash)history.pushState(null,'',location.pathname+location.search)
+ reset();page=pageName
+}
+window.addEventListener('hashchange',()=>{
+ if(!S?.user)return
+ if(location.hash===boardHash||(!location.hash&&page==='公告栏')){
+   reset();page=location.hash===boardHash?'公告栏':'资料库'
+   shell();window.scrollTo(0,0)
+ }
+})
 function shell(){
+ if(location.hash===boardHash)page='公告栏'
  const admin=S.user.admin
- const names=['资料库','互助社区',...(S.user.guest?[]:['我的空间']),...(admin?['开发者']:[])]
+ const names=['资料库','公告栏','互助社区',...(S.user.guest?[]:['我的空间']),...(admin?['开发者']:[])]
  root.innerHTML=`<header><div class="wrap top">${logo()}<nav>${names.map(n=>btn('page',n+(n==='我的空间'&&pending()?' · '+pending():''),n,n===page?'active':'')).join('')}</nav>
  <div class="actions">${S.user.guest?'':btn('upload',ic('upload',17)+'上传资料','','primary')}${S.user.guest?btn('logout','退出游客','','link'):btn('account',esc([...S.user.alias][0]),'','avatar','账号与退出')}</div></div></header>
- <main class="wrap main">${S.settings.notice?`<section class="bulletin"><div>${ic('compass',20)}<strong>站点公告</strong></div><p>${esc(S.settings.notice)}</p><a class="link" href="#feedback" data-act="feedback">问题反馈 ${ic('arrow',15)}</a></section>`:''}<div id="view"></div></main>
+ <main class="wrap main">${page==='资料库'&&S.settings.notice?`<section class="bulletin">${boardLink()}<p>${esc(S.settings.notice.split('\n')[0])}</p><a class="link" href="#feedback" data-act="feedback">问题反馈 ${ic('arrow',15)}</a></section>`:''}<div id="view"></div></main>
  <footer class="wrap">${ic('mountain')}${esc(S.settings.brand)} · ${esc(S.settings.subtitle)}${btn('contact','开发者信息','','link')}${btn('support','客服与反馈','','link')}${btn('donate','打赏开发者','','link')}${btn('about','资料使用说明','','link')}</footer>`
  if(page==='资料库'||page==='我的空间')library()
+ else if(page==='公告栏')board()
  else if(page==='互助社区')community()
  else developer()
  schedulePopup()
 }
 function band(title,sub,action=''){
- return `<section class="band"><h1>${esc(title)}</h1><p>${esc(sub)}</p>${action}</section>`
+ return `<section class="band"><h1>${esc(title)}</h1><p>${esc(sub)}${page==='资料库'?signature():''}</p>${action}</section>`
 }
 function search(){return `<div class="search">${ic('search',21)}<input type="search" id="query" value="${esc(q)}" aria-label="搜索" placeholder="${page==='互助社区'?'搜索社区需求':'搜索资料、课程、教师或作者'}">${btn('clear',ic('close',16),'','icon','清空搜索')}</div>`}
 const under=(f,p)=>!p||f===p||f.startsWith(p+'/')
@@ -183,7 +240,7 @@ function renderList(){
   const years='<label>适用年级<select id="cohort"><option value="">全部年级</option>'+opt([...cohorts,'不限年级'],year)+'</select></label>'
   filters=filters?filters.replace('<div class="facets">','<div class="facets">'+years):'<div class="facets">'+years+'</div>'
  }
- if(q)list=list.filter(x=>[x.title,x.folder,x.author,x.teacher].join(' ').toLowerCase().includes(q.toLowerCase().trim()))
+ if(q)list=list.filter(x=>[x.title,x.folder,byline(x),x.teacher].join(' ').toLowerCase().includes(q.toLowerCase().trim()))
  if(fmt&&fmt!=='全部格式')list=list.filter(x=>x.ext==='ZIP'?(fmt==='PPT'?x.folder.endsWith('/PPT')||x.folder.includes('PPT 课件/'):fmt==='数据'&&x.folder.endsWith('/数据')):({'数据':['CSV','XLSX','GEOJSON','ZIP'],'文档':['DOCX','DOC'],'PPT':['PPT','PPTX'],'图片':['JPG','JPEG','PNG','WEBP','GIF','BMP','TIF','TIFF','AVIF'],'链接':['网盘','官网']}[fmt]||[fmt]).includes(x.ext))
  if(cost&&cost!=='全部价格')list=list.filter(x=>!!x.price===(cost==='付费'))
  if(sort==='按名称')list.sort((a,b)=>a.title.localeCompare(b.title,'zh'))
@@ -204,7 +261,7 @@ const empty=(s,b='')=>`<div class="empty">${ic('mountain',42)}<p>${s}</p>${b}</d
 const stale=x=>x.ext==='网盘'&&Date.now()/1000-x.updated>2592000
 function row(x){
  const typ=x.ext,category=typ==='PDF'?'red':typ.startsWith('PPT')?'orange':typ.startsWith('DOC')?'blue':'green'
- const info=[x.cohort,x.folder.split('/').slice(-2).join(' / '),x.teacher?'授课教师 '+x.teacher:'',x.author,typ,size(x.size)].filter(Boolean).join('　·　')
+ const info=[x.cohort,x.folder.split('/').slice(-2).join(' / '),x.teacher?'授课教师 '+x.teacher:'',byline(x),typ,size(x.size)].filter(Boolean).join('　·　')
  return `<article class="row">${btn('item',`<span class="fileicon ${category}">${ic(['网盘','官网'].includes(typ)?'link':'files',23)}</span><span class="meta"><b>${esc(x.title)}</b><small>${esc(info)}</small>${x.reason?'<em>已退回 · '+esc(x.reason)+'</em>':x.status!=='public'?'<em>'+(x.status==='private'?'仅开发者可见 · 待核对':'已下架')+'</em>':''}${stale(x)?'<em>请核对链接有效期</em>':''}${x.errors?'<em>有报错</em>':''}</span><span class="count">${ic('chat',16)}${x.comments}</span><strong class="price ${x.price?'paid':''}">${money(x.price)}</strong>`,x.id,'file')}${btn('mark',ic('mark'),x.id,'icon '+(x.marked?'marked':''),x.marked?'取消收藏':'收藏')}</article>`
 }
 function deletedOrder(o){
@@ -228,7 +285,7 @@ function developer(){
  if(!S.user.admin)return
  const c=S.settings,a=S.items.filter(x=>x.status==='private'),b=S.items.filter(x=>x.errors||x.status==='hidden')
  $('#view').innerHTML=band('开发者工作台','调整站点外观与课程目录，核对本地资料。')+
- `<div class="admin"><section><h2>站点设置</h2><button type="button" class="light" data-recovery="review">密码找回申请</button><form data-form="settings">${fld('站名','brand',c.brand,8)}${fld('副标题','subtitle',c.subtitle,30)}<label>主题色<select name="theme">${opt(['松柏','海蓝','赭石'],c.theme)}</select></label>${area('公告栏（留空隐藏）','notice',c.notice,200)+area('弹窗提醒（留空关闭）','popup_notice',c.popup_notice||'',500)}${submit('保存更改')}</form></section>
+ `<div class="admin"><section><h2>站点设置</h2><button type="button" class="light" data-recovery="review">密码找回申请</button><form data-form="settings">${fld('站名','brand',c.brand,8)}${fld('副标题','subtitle',c.subtitle,30)}<label>主题色<select name="theme">${opt(['松柏','海蓝','赭石'],c.theme)}</select></label>${boardLink('管理公告栏')+area('弹窗提醒（留空关闭）','popup_notice',c.popup_notice||'',500)}${submit('保存更改')}</form></section>
  <section><h2>站点管理</h2><p>上传后直接发布。在资料详情中可以编辑、退回修改、下架或删除。</p>
  <div class="flex">${btn('contact','开发者信息','','light')}${btn('support','客服反馈 · '+S.unread+' 待回复','','light')}${btn('donate','打赏设置','','light')}</div>
  ${S.bindKey?btn('ownerLink','绑定线上开发者账号','','light'):''}
@@ -300,7 +357,7 @@ async function detail(i){
  else if(o.status==='paid')action=`<p>订单 ${o.ref} 正等待上传者核实，请勿重复付款。</p>`+btn('item','刷新状态',i,'link')
  else action=`<p>用微信扫描上传者的收款码，支付 <b>${money(x.price)}</b>，备注订单号 <b>${o.ref}</b>。</p><img class="qr" src="/qr/${i}" alt="上传者提供的微信收款码"><small>请核对收款人及金额。扫码直接付给上传者，平台不代收，需人工核实。</small>${btn('paid','我已付款，通知上传者',o.id+'|'+i,'primary')}`
  dialog(x.title,`${x.reason?'<p class="notice">已退回 · '+esc(x.reason)+'</p>':''}<small>${esc(x.folder.replaceAll('/',' › '))}</small>
- <div class="flex between"><p>${esc(x.author)} · ${day(x.created)} · ${money(x.price)}</p>${btn('mark',ic('mark')+(x.marked?'已收藏':'收藏'),i,'link '+(x.marked?'marked':''))}</div>
+ <div class="flex between"><p>${esc(byline(x))} · ${day(x.created)} · ${money(x.price)}</p>${btn('mark',ic('mark')+(x.marked?'已收藏':'收藏'),i,'link '+(x.marked?'marked':''))}</div>
  ${d.grade&&x.folder.endsWith('/期末资料')?'<div class="grade"><b>上传者成绩参考</b><p>'+esc(d.grade)+'</p><small>成绩由上传者提供，仅供参考。</small></div>':''}
  ${x.cohort?'<p>适用年级　'+esc(x.cohort)+'</p>':''}${x.teacher?'<p>授课教师　'+esc(x.teacher)+'</p>':''}${d.description?'<p>'+esc(d.description)+'</p>':''}${d.bio?'<h3>作者介绍</h3><p>'+esc(d.bio)+'</p>':''}
  ${x.status==='private'?'<p class="notice">本地待核对。请检查内容与授权，确认不含作业和个人信息。</p>':''}
@@ -352,7 +409,7 @@ document.addEventListener('submit',async e=>{
  try{
  const res=await api(a,data)
  if(a==='register'||a==='login'){reg=false;reset();page='资料库'}
- if(a==='upload'){reset();page='我的空间';tab='我的上传'}
+ if(a==='upload'){navigate('我的空间');tab='我的上传'}
  if(a==='post')q=''
  await load()
  if(a==='tickets'||a==='reply')await helpdesk()
@@ -362,7 +419,7 @@ document.addEventListener('submit',async e=>{
  else if(a==='post')await post(res.id)
  else modal.close()
  if(a==='register'||a==='login'){await bindOnline();rightsReminder();if(modal.open)return}
- toast(({login:'已登录',register:'注册成功',password:'密码已修改',upload:'资料已发布',visibility:'资料已发布',post:'需求已发布',folder:'目录已建立',course:'课程已添加，目录已同步',comment:'已发送'})[a]||'已保存')
+ toast(({login:'已登录',register:'注册成功',password:'密码已修改',upload:'资料已发布',visibility:'资料已发布',post:'需求已发布',folder:'目录已建立',course:'课程已添加，目录已同步',announcement:'公告已保存',comment:'已发送'})[a]||'已保存')
  }catch(err){toast(err.message)}finally{b.disabled=false}
 })
 document.addEventListener('click',async e=>{
@@ -380,7 +437,14 @@ document.addEventListener('click',async e=>{
  case 'nextnote':scene=(scene+1)%notes.length;$('.fieldnote button').innerHTML=ic('compass',25)+'<span>地貌手记</span><i></i>'+notes[scene][0]+ic('more',16);$('.fieldnote button').click();break
  case 'mute':await api('mute-notice',{});S.muted=true;modal.close();toast('此账号已关闭登录提醒');break
  case 'close':modal.close();break
- case 'page':reset();page=v;await load();window.scrollTo(0,0);break
+ case 'editNews':editNews(v);break
+ case 'removeNews':{
+  const n=S.announcements.find(x=>x.id==v)
+  if(n&&confirm('确定撤下《'+n.title+'》？')){await api('announcement',{action:'remove',id:n.id,version:n.version});await load();toast('公告已撤下')}
+  break
+ }
+ case 'recoveryGuide':dialog('如何找回密码','<h3>有恢复码</h3><p>在登录页点击「忘记密码？」，选择「使用已保存的恢复码」，填写学号、恢复码和新密码。</p><hr><h3>没有恢复码</h3><p>在「忘记密码？」填写学号、申请理由和新密码。保存申请编号并联系开发者核验身份。申请 7 天内有效。</p><hr><small>登录后可在「账号设置」生成恢复码，请妥善保管。</small>');break
+ case 'page':navigate(v);await load();window.scrollTo(0,0);break
  case 'path':reset();path=v;if(path.startsWith('学科课程/')){group=path.split('/')[1];if(path.split('/').length>=3&&group!=='拓展与补充')subject=path.split('/')[2]};library();if(innerWidth<760)$('#results').scrollIntoView({block:'start'});break
  case 'tab':reset();tab=v;library();break
  case 'resetFilters':subject=year=kind=group=course=teacher=q=fmt=cost=sort='';more=30;$('#query').value='';renderList();break
@@ -403,7 +467,7 @@ document.addEventListener('click',async e=>{
  case 'claim':dialog('绑定线上开发者',`<form data-form="claim">${fld('本机开发者工作台提供的绑定码','key','',128,true,'','password')}${submit('绑定此账号')}</form>`);break
  case 'logout':await api('logout',{});modal.close();await load();break
  case 'plan':dialog('培养方案','<p>按年级和培养方向归档。已录入 2023 级地理科学（优师计划），其他方向可上传对应方案。</p><a class="link" href="https://geo.bnuzh.edu.cn/jyjx/bksjy/zyjsrcpy/index.htm" target="_blank" rel="noreferrer">查看地理系专业概览 ↗</a>'+btn('planList','查看或上传培养方案','','primary'));break
- case 'planList':modal.close();page='资料库';reset();path='教务资料/培养方案';shell();break
+ case 'planList':modal.close();navigate('资料库');path='教务资料/培养方案';shell();break
  case 'about':dialog('资料使用说明','<p class="notice">'+internalNote+'</p><h3>分享前请核对</h3><p>只上传有权分享的内容，排除个人作业、成绩、私人联系方式和未授权教材。网盘分享请及时续期，收到报错后可在「我的上传」编辑链接。</p><h3>扫码与核实</h3><p>请先确认资料和收款人信息。上传者在微信核对到账后，进入「我的空间」的「收款核实」放行。遇到问题可在资料页留言，请勿公开支付截图或个人信息。</p><h3>账号信息</h3><p>本平台保存注册时填写的姓名和学号，公开互动仅显示昵称。请勿分享密码，谨慎打开外部链接或含宏文件。</p>');break
  case 'item':await detail(v);break
  case 'review':review();break

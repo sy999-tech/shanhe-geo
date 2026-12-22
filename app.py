@@ -123,6 +123,21 @@ def init():
         sql("insert into metadata values('catalog-1.2','1')")
         sql("update settings set notice=? where notice=''",'v1.2 · 课程目录更新，课件按课程打包。\n正在更新部分模块分类、教材售卖和实习岗位。\n忘记密码？用已保存的恢复码重置，或提交申请，由开发者核验身份。')
     prune_folders()
+    # Freeze the public credit separately from private account/contact fields.
+    if not one("select 1 from metadata where k='library-credit'"):
+        profile=one("select v from metadata where k='contact'")
+        first=profile[0].strip().split(chr(10))[0].strip() if profile else ''
+        if re.fullmatch('[一-龥]{2,4}',first):
+            sql("insert or ignore into metadata values('library-credit',?)",first)
+    sql("""create table if not exists announcements(
+        id integer primary key autoincrement, title text not null, body text not null,
+        created integer not null default (unixepoch()), version integer not null default 1)""")
+    if not one("select 1 from metadata where k='notice-archive'"):
+        initial=one("select notice from settings")[0].strip()
+        if initial:
+            title,_,body=initial.partition(chr(10))
+            sql('insert into announcements(title,body) values(?,?)',title[:100],body if len(title)<=100 else initial)
+        sql("insert into metadata values('notice-archive','1')")
     db().commit()
 def prune_folders():
     sql("""delete from folders where (path in ('教学资源/教学设计','教学资源/PPT 课件') or path like '学科课程/拓展与补充/日语/%')
@@ -254,9 +269,12 @@ def state():
     sql('begin')
     rev=revision()
     conf=dict(one('select * from settings'))
+    credit=one("select v from metadata where k='library-credit'")
+    conf['credit']=credit[0] if credit else ''
     if not g.user: return jsonify(settings=conf,user=None,revision=rev)
     items=rows("""select i.id,i.title,i.folder,i.cohort,i.teacher,i.ext,i.size,i.price,i.status,i.created,i.updated,i.owner,
-    coalesce(nullif(i.author,''),u.alias,'资料库') author,i.owner=? mine,m.item is not null marked,
+    coalesce(nullif(i.author,''),u.alias,'资料库') author,
+    (i.source is not null or coalesce(u.admin,0)=1) libraryCredit,i.owner=? mine,m.item is not null marked,
     (select count(*) from comments where target='item' and tid=i.id) comments,
     (select count(*) from comments where target='item' and tid=i.id and kind in ('报错','链接失效')) errors
     from items i left join users u on u.id=i.owner left join marks m on m.item=i.id and m.uid=?
@@ -276,7 +294,13 @@ def state():
     bindKey=key.read_text() if g.admin and not CLOUD and key.is_file() else None
     claimable=bool(not g.guest and CLOUD and not one('select 1 from users where admin=1'))
     muted=bool(one('select k from metadata where k=?','notice-v2:'+str(g.uid)))
-    return jsonify(muted=muted,unread=unread,claimable=claimable,bindKey=bindKey,revision=rev,user=dict(g.user),settings=conf,folders=[r[0] for r in sql('select path from folders order by rowid')],items=items,posts=posts,orders=orders)
+    for entry in items:
+        if entry.pop('libraryCredit') and conf['credit']:
+            entry['curator']=conf['credit']
+            if entry['author'] in ('资料库整理','资料库'):
+                entry['author']=conf['credit']
+    notices=rows('select id,title,body,created,version from announcements order by id desc')
+    return jsonify(announcements=notices,muted=muted,unread=unread,claimable=claimable,bindKey=bindKey,revision=rev,user=dict(g.user),settings=conf,folders=[r[0] for r in sql('select path from folders order by rowid')],items=items,posts=posts,orders=orders)
 def order_for(i):
     if g.guest:return None
     return one('select id,ref,status from orders where item=? and buyer=?',i,g.uid)
@@ -616,13 +640,49 @@ def delete():
     check(table and sql('delete from '+table+' where id=? and (owner=? or ?)',i,g.uid,g.admin).rowcount)
     if table=='posts':sql("delete from comments where target='post' and tid=?",i)
     return done()
+def show_latest_notice():
+    latest=one('select title,body from announcements order by id desc limit 1')
+    caption=(latest['title']+chr(10)+latest['body']).strip() if latest else ''
+    sql('update settings set notice=?',(caption[:199]+'…') if len(caption)>200 else caption)
+
+@app.post('/api/announcement')
+def manage_notice():
+    check(g.admin)
+    sql('begin immediate')
+    action=field('action',10)
+    check(action in ('add','edit','remove'),'无效操作',400)
+    if action!='remove':
+        title=field('title',100)
+        body=field('body',3000,False)
+        check(chr(10) not in title and chr(13) not in title,'标题请用一行文字',400)
+    if action=='add':
+        sql('insert into announcements(title,body) values(?,?)',title,body)
+    else:
+        i=number()
+        version=field('version',12)
+        if action=='remove':
+            res=sql('delete from announcements where id=? and version=?',i,version)
+        else:
+            res=sql('update announcements set title=?,body=?,version=version+1 where id=? and version=?',title,body,i,version)
+        check(res.rowcount,'公告已有更新，请重新打开后再操作',409)
+    show_latest_notice()
+    return done()
+
 @app.post('/api/settings')
 def settings():
     check(g.admin)
     theme=field('theme')
     check(theme in ['松柏','海蓝','赭石'])
     popup=field('popup_notice',500,False) if 'popup_notice' in request.form else one('select popup_notice from settings')['popup_notice']
-    sql('update settings set brand=?,subtitle=?,theme=?,notice=?,popup_notice=?',field('brand',8),field('subtitle',30),theme,field('notice',200,False),popup)
+    sql('begin immediate')
+    notice=one('select notice from settings')[0]
+    if 'notice' in request.form:
+        new=field('notice',200,False)
+        if new!=notice and new:
+            title,_,body=new.partition(chr(10))
+            sql('insert into announcements(title,body) values(?,?)',title[:100],body if len(title)<=100 else new)
+        notice=new
+    sql('update settings set brand=?,subtitle=?,theme=?,notice=?,popup_notice=?',field('brand',8),field('subtitle',30),theme,notice,popup)
     return done()
 @app.post('/api/course')
 def add_course():

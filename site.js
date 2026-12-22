@@ -283,10 +283,10 @@ function homeTip(){
 function library(){
  const home=page==='资料库'
  if(!home&&!tab)tab=S.items.some(x=>x.reason&&x.mine)?'我的上传':'我的收藏'
- const mine=['我的收藏','我的上传','我的订单','收款核实','我的需求','信息','我的积分']
+ const mine=['我的收藏','我的上传','我的订单','收款核实','我的需求','我的积分']
  $('#view').innerHTML=band(home?'地理资料库':S.user.alias,home?S.settings.subtitle:`${S.user.admin?'开发者':'成员'} · ${S.items.filter(x=>x.mine).length} 份上传，${S.items.filter(x=>x.marked).length} 份收藏`,home?search()+homeTip():btn('account',ic('user')+'账号设置','','light'))+
  `<div class="layout"><aside>${tab==="我的积分"&&!home?"":pointShortcut()}<h3>${home?'资料目录':'我的空间'}</h3>
- ${home?[['','全部资料','grid'],...roots.map((s,i)=>[s,s,['book','map','files'][i]])].map(([v,n,icon])=>btn('path',ic(icon)+n+'<small>'+S.items.filter(x=>under(x.folder,v)&&x.status!=='hidden').length+'</small>',v,(!v&&!path||v&&under(path,v))?'active':'')).join(''):btn('bookPending',ic('book')+'二手书 · 待评价'+badge(S.bookPending),'','book-pending')+mine.map((n,i)=>btn('tab',ic(['mark','upload','files','shield','chat','chat','compass'][i])+n+(i===5?badge(S.mail.unread):'')+(i===3&&pendingReceipts()?' ('+pendingReceipts()+')':''),n,i===5?'mail-entry':n===tab?'active':'')).join('')}
+ ${home?[['','全部资料','grid'],...roots.map((s,i)=>[s,s,['book','map','files'][i]])].map(([v,n,icon])=>btn('path',ic(icon)+n+'<small>'+S.items.filter(x=>under(x.folder,v)&&x.status!=='hidden').length+'</small>',v,(!v&&!path||v&&under(path,v))?'active':'')).join(''):btn('bookPending',ic('book')+'二手书 · 待评价'+badge(S.bookPending),'','book-pending')+mine.map((n,i)=>btn('tab',ic(['mark','upload','files','shield','chat','compass'][i])+n+(i===3&&pendingReceipts()?' ('+pendingReceipts()+')':''),n,n===tab?'active':'')).join('')}
  ${home?`<div class="sidebottom">${btn('plan',ic('compass')+'培养方案'+ic('more',14))}${btn('about',ic('shield')+'分享须知'+ic('more',14))}</div>`:''}</aside>
  <section class="results" id="results"></section></div>`
  renderList()
@@ -779,7 +779,7 @@ document.addEventListener('click',async e=>{
  }
  case 'clearSchool':schoolFilter={};more=30;renderList();break
  case 'path':reset();path=v;if(path.startsWith('学科课程/')){group=path.split('/')[1];if(path.split('/').length>=3&&group!=='拓展与补充')subject=path.split('/')[2]};library();if(innerWidth<760)$('#results').scrollIntoView({block:'start'});break
- case 'tab':if(v==='信息'){openInbox();break}reset();tab=v;library();if(v==='收款核实')sellerReminder();break
+ case 'tab':reset();tab=v;library();if(v==='收款核实')sellerReminder();break
  case 'profile':await profile(v);break
  case 'inbox':openInbox();break
  case 'newChat':newChat();break

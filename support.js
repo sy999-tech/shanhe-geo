@@ -1,0 +1,42 @@
+const sole='目前网站由作者一人运营，回复可能不及时，敬请谅解。'
+async function helpdesk(){
+ const result=await api('tickets')
+ dialog('客服与问题反馈',`<p>${sole}</p><small>仅你和开发者可见。请勿填写密码、付款码等敏感信息。</small>
+ <form data-form="tickets">${area('反馈内容','body','',1500,true)}${submit('发送反馈')}</form>
+ <hr><h3>${S.user.admin?'全部反馈':'我的反馈'}</h3>
+ ${result.list.map(x=>`<div class="comment"><small>${esc(x.alias)} · ${day(x.created)} · ${x.reply?'已回复':'待回复'}</small><p>${esc(x.body)}</p>
+ ${x.reply?'<div class="notice">开发者回复<br>'+esc(x.reply)+'</div>':''}
+ ${S.user.admin?`<form data-form="reply" data-id="${x.id}">${area('回复','reply',x.reply,1500,true)}${submit('发送回复')}</form>`:''}</div>`).join('')||'<small>暂无反馈</small>'}`)
+}
+async function tip(){
+ const {ready}=await api('tip')
+ dialog('打赏开发者',`<p>感谢支持山河集的运营与维护。打赏完全自愿，不影响账号权限或资料获取。</p>
+ <div class="access">${ready?'<img class="qr" src="/tip.png" alt="开发者微信收款码"><small>微信扫码，自选金额，请先核对收款人。</small>':'开发者尚未设置打赏收款码。'}</div>
+ ${S.user.admin?`<form data-form="tip"><label>开发者微信收款码 · 限 5 MB<input type="file" required name="qr" accept="image/png,image/jpeg,image/webp"></label>${submit(ready?'替换收款码':'设置收款码')}</form>${ready?btn('clearTip','撤下收款码','','link'):''}`:''}`)
+}
+function sendBack(i){
+ dialog('退回修改',`<h3>${esc(it(i).title)}</h3><p>退回后，作者可根据原因修改再发布，已解锁的用户仍可访问。</p>
+ <form data-form="return" data-id="${i}"><label>常用原因<select id="reasonChoice">${opt(['自定义','分区不合适，请修改资料目录。','定价过高，请降低金额。','请补全资料说明和作者信息。','链接已失效，请更新。'])}</select></label>
+ ${area('退回原因（仅作者与开发者可见）','reason','',600,true)}${submit('确认退回')}</form>`)
+ $('#reasonChoice').onchange=e=>{$('[name=reason]').value=e.target.selectedIndex?e.target.value:''}
+}
+function folderPicker(f){
+ const wrap=$('#folderPicker')
+ if(!wrap)return
+ const selected=f.split('/')
+ wrap.innerHTML=''
+ let prefix=''
+ for(let i=0;i<7;i++){
+   const choices=children(prefix)
+   if(!choices.length)break
+   const sel=document.createElement('select')
+   sel.setAttribute('aria-label','目录第 '+(i+1)+' 级')
+   sel.innerHTML=opt(choices,selected[i])
+   const base=prefix
+   const before=prefix?prefix+'/':''
+   prefix=before+sel.value
+   sel.onchange=()=>{const next=before+sel.value;folderPicker(S.folders.find(v=>under(v,next))||next)}
+   wrap.append(sel)
+ }
+ $('#folderValue').value=prefix
+}

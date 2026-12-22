@@ -1,0 +1,429 @@
+'use strict'
+const $=s=>document.querySelector(s), root=$('#app'), modal=$('#modal')
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+const paths={
+ user:'M20 21v-2a8 6 0 0 0-16 0v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
+ lock:'M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2M8 10V7a4 4 0 1 1 8 0v3M12 14v3',
+ eye:'M2 12Q12-4 22 12 12 28 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',hide:'M3 3l18 18M4 7 2 12q7 10 15 6M8 6q8-4 14 6l-2 3',
+ arrow:'M4 12h16m-6-6 6 6-6 6',more:'m9 6 6 6-6 6',down:'m6 9 6 6 6-6',
+ book:'M12 6Q6 3 2 5v14q5-2 10 1 5-3 10-1V5q-4-2-10 1v14',
+ map:'M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3V5M9 2v17M15 5v17',
+ folder:'M2 7V5q0-1 1-1h6l2 3h10q1 0 1 1v10q0 2-2 2H4q-2 0-2-2V7ZM2 10h20',
+ grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+ files:'M6 3h8l5 5v13H6zM14 3v6h5M9 13h7M9 17h5',
+ upload:'M12 15V3m-5 5 5-5 5 5M3 15v4q0 2 2 2h14q2 0 2-2v-4',
+ dl:'M12 3v12m-5-5 5 5 5-5M3 15v4q0 2 2 2h14q2 0 2-2v-4',
+ close:'M5 5l14 14M19 5 5 19',plus:'M5 12h14M12 5v14',
+ search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
+ mark:'M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4z',
+ chat:'M3 5q0-2 2-2h14q2 0 2 2v11q0 2-2 2h-9l-6 4v-4q-1 0-1-2zM8 9h8m-8 4h4',
+ compass:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M16 7l-2 7-6 3 2-7z',
+ shield:'M12 2Q9 5 4 5v7q0 6 8 10 8-4 8-10V5q-5 0-8-3M8 12l3 3 5-6',
+ edit:'M4 16l13-13 4 4-13 13-5 1zM14 6l4 4',exit:'M10 3H4v18h6m-1-9h13m-5-5 5 5-5 5',
+ tune:'M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0M18 17a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0',
+ link:'M10 13a5 5 0 0 1 1-6l3-3a5 5 0 0 1 7 7l-3 3m-4-3a5 5 0 0 1-1 6l-3 3a5 5 0 0 1-7-7l3-3',
+ mountain:'M2 20 9 7l3 5 4-8 7 16zM6 13l3 1 2-3m3-3 3 2 1-2',
+}
+const ic=(n,w=19)=>`<svg aria-hidden="true" width="${w}" height="${w}" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[n]}"/></svg>`
+let S,page='资料库',path='',tab='',q='',fmt='',cost='',sort='',more=30,reg=false,scene=0,timer
+const roots=['教学资源','学科课程','教务资料'], money=p=>p?'¥'+(p/100).toFixed(2):'免费'
+const day=t=>new Date(t*1000).toLocaleDateString('zh-CN'),size=n=>n?(n>1048576?(n/1048576).toFixed(1)+' MB':Math.ceil(n/1024)+' KB'):''
+const btn=(a,label,v='',cls='plain',title='')=>`<button type="button" class="${cls}" data-act="${a}" data-v="${esc(v)}" ${title?'aria-label="'+esc(title)+'" title="'+esc(title)+'"':''}>${label}</button>`
+const submit=(s,icon='')=>`<button class="primary" type="submit">${s}${icon?ic(icon):''}</button>`
+const opt=(arr,val)=>arr.map(x=>`<option ${x===val?'selected':''}>${esc(x)}</option>`).join('')
+const fld=(label,name,value='',max=140,req=true,placeholder='',type='text')=>`<label>${label}<input type="${type}" name="${name}" value="${esc(value)}" maxlength="${max}" ${req?'required':''} placeholder="${esc(placeholder)}"></label>`
+const area=(label,name,value='',max=1200,req=false)=>`<label>${label}<textarea rows="3" maxlength="${max}" name="${name}" ${req?'required':''}>${esc(value)}</textarea></label>`
+const logo=()=>`<div class="logo"><img width="42" height="42" src="/static/mark.svg" alt=""><strong>${esc(S.settings.brand)}</strong></div>`
+function toast(s){const t=$('#toast'); (modal.open?modal:document.body).append(t);t.textContent=s;t.classList.add('show');clearTimeout(timer);timer=setTimeout(()=>t.classList.remove('show'),3300)}
+modal.onclose=()=>{document.body.append($('#toast'),$('#connection'))}
+function dialog(title,body){
+ delete modal.dataset.target;delete modal.dataset.id
+ document.body.append($('#toast'),$('#connection'));modal.innerHTML=`<div class="modalhead"><h2>${esc(title)}</h2>${btn('close',ic('close'),'','icon','关闭')}</div><div class="modalbody">${body}</div>`
+ if(!modal.open)modal.showModal();modal.scrollTop=0
+}
+async function api(url,data){
+ const res=await fetch('/api/'+url,data?{method:'POST',headers:{'X-Atlas':'1'},body:data instanceof FormData?data:new URLSearchParams(data)}:{})
+ const j=await res.json()
+ if(!res.ok){if(res.status===401&&S?.user){modal.close();await load()}throw Error(j.error||'操作未完成')}
+ return j
+}
+let course='',teacher=''
+function reset(){course=teacher=path=q=fmt=cost=sort=tab='';more=30}
+let loading=0, epoch=0, pendingUpdate=false, syncing=false
+async function load(){
+ const req=++epoch
+ loading++
+ let next
+ try{next=await api('state')}finally{loading--}
+ if(req!==epoch)return
+ S=next;document.title=S.settings.brand+' · 地理资料库';document.body.dataset.theme=S.settings.theme
+ if(!S.user){modal.close();page='资料库';reset();auth();return}
+ shell()
+}
+const notes=[['冰川河谷','冰川沿山谷运动时，侵蚀谷底和谷壁，留下宽底陡壁的 U 形谷。'],['辫状河流','泥沙在河道中不断堆积，水流遇到沙洲分开又汇合，从高处看就像一条条发辫。'],['山地垂直带谱','从山脚到山顶，气温和水分条件随海拔变化，森林、草甸和冰雪依次出现。']]
+function auth(){
+ root.innerHTML=`<main class="gate ${reg?'signup':''}">
+ <div class="mast">${logo()}<p>${esc(S.settings.subtitle)}</p></div>
+ <section class="paper">
+ <div class="tabs">${['登录','注册'].map((s,i)=>btn('auth',s,i,+reg===i?'active':'')).join('')}</div>
+ <h1>${reg?'创建账号':'欢迎回来'}</h1>
+ <p>${reg?'注册后就可以查阅、分享资料与发布需求。':'登录后即可查阅与分享地理资料。'}</p>
+ <form data-form="${reg?'register':'login'}">
+ ${reg?`<div class="duo">${fld('姓名','name','',40,true,'真实姓名')}${fld('昵称（选填）','alias','',24,false,'对外展示')}</div>`:''}
+ <label>学号<span class="withicon">${ic('user')}<input name="student" autocomplete="username" required minlength="4" maxlength="32" placeholder="请输入学号"></span></label>
+ <label>密码<span class="withicon">${ic('lock')}<input type="password" name="password" required minlength="8" maxlength="128" autocomplete="${reg?'new':'current'}-password" placeholder="${reg?'至少 8 位字符':'请输入密码'}">${btn('eye',ic('eye'),'','icon','显示密码')}</span></label>
+ ${reg?'<label class="check"><input type="checkbox" required>我同意平台保存姓名和学号用于账号管理，其他用户只能看到昵称。</label>':'<label class="check"><input type="checkbox" name="remember">保持登录 14 天</label>'}
+ ${submit(reg?'注册并进入':'登录','arrow')}
+ </form><div class="small center">${reg?'已有账号？':'还没有账号？'} ${btn('auth',reg?'返回登录':'立即注册',reg?0:1,'link')}</div>
+ </section>
+ <div class="fieldnote">${btn('note',ic('compass',25)+'<span>地貌手记</span><i></i>'+notes[scene][0]+ic('more',16))}</div></main>`
+}
+const it=i=>S.items.find(x=>x.id==i)
+const pending=()=>S.items.filter(x=>x.mine&&x.reason).length+(S.unread||0)+S.orders.filter(o=>o.seller&&!o.deleted&&o.status==='paid').length
+function shell(){
+ const admin=S.user.admin
+ const names=['资料库','互助社区','我的空间',...(admin?['开发者']:[])]
+ root.innerHTML=`<header><div class="wrap top">${logo()}<nav>${names.map(n=>btn('page',n+(n==='我的空间'&&pending()?' · '+pending():''),n,n===page?'active':'')).join('')}</nav>
+ <div class="actions">${btn('upload',ic('upload',17)+'上传资料','','primary')}${btn('account',esc([...S.user.alias][0]),'','avatar','账号与退出')}</div></div></header>
+ <main class="wrap main">${S.settings.notice?`<p class="notice">${esc(S.settings.notice)}</p>`:''}<div id="view"></div></main>
+ <footer class="wrap">${ic('mountain')}${esc(S.settings.brand)} · ${esc(S.settings.subtitle)}${btn('support','客服与反馈','','link')}${btn('donate','打赏开发者','','link')}${btn('about','资料使用说明','','link')}</footer>`
+ if(page==='资料库'||page==='我的空间')library()
+ else if(page==='互助社区')community()
+ else developer()
+}
+function band(title,sub,action=''){
+ return `<section class="band"><h1>${esc(title)}</h1><p>${esc(sub)}</p>${action}</section>`
+}
+function search(){return `<div class="search">${ic('search',21)}<input type="search" id="query" value="${esc(q)}" aria-label="搜索" placeholder="${page==='互助社区'?'搜索社区需求':'搜索资料、课程、教师或作者'}">${btn('clear',ic('close',16),'','icon','清空搜索')}</div>`}
+const under=(f,p)=>!p||f===p||f.startsWith(p+'/')
+function children(p){
+ const start=p?p+'/':''
+ return [...new Set(S.folders.filter(f=>f.startsWith(start)).map(f=>f.slice(start.length).split('/')[0]))]
+}
+function library(){
+ const home=page==='资料库'
+ if(!home&&!tab)tab=S.items.some(x=>x.reason&&x.mine)?'我的上传':'我的收藏'
+ const mine=['我的收藏','我的上传','我的订单','收款核实','我的需求']
+ $('#view').innerHTML=band(home?'地理资料库':S.user.alias,home?S.settings.subtitle:`${S.user.admin?'开发者':'成员'} · ${S.items.filter(x=>x.mine).length} 份上传，${S.items.filter(x=>x.marked).length} 份收藏`,home?search():btn('account',ic('user')+'账号设置','','light'))+
+ `<div class="layout"><aside><h3>${home?'资料目录':'我的空间'}</h3>
+ ${home?[['','全部资料','grid'],...roots.map((s,i)=>[s,s,['book','map','files'][i]])].map(([v,n,icon])=>btn('path',ic(icon)+n+'<small>'+S.items.filter(x=>under(x.folder,v)&&x.status!=='hidden').length+'</small>',v,(!v&&!path||v&&under(path,v))?'active':'')).join(''):mine.map((n,i)=>btn('tab',ic(['mark','upload','files','shield','chat'][i])+n+(i===3&&pending()?' ('+pending()+')':''),n,n===tab?'active':'')).join('')}
+ ${home?`<div class="sidebottom">${btn('plan',ic('compass')+'培养方案'+ic('more',14))}${btn('about',ic('shield')+'分享须知'+ic('more',14))}</div>`:''}</aside>
+ <section class="results" id="results"></section></div>`
+ renderList()
+}
+function renderList(){
+ const el=$('#results'),home=page==='资料库'
+ if(!home&&tab==='我的需求'){el.innerHTML=postList(S.posts.filter(p=>p.mine));return}
+ if(!home&&['我的订单','收款核实'].includes(tab)){el.innerHTML=orders();return}
+ const parts=path?path.split('/'):[]
+ const trail=home?[btn('path','全部资料'),...parts.map((n,i)=>btn('path',esc(n),parts.slice(0,i+1).join('/')))].join(ic('more',15)):esc(tab)
+ const subs=home&&path&&!q?children(path):[]
+ let list=S.items.filter(x=>home?x.status!=='hidden'&&under(x.folder,path):tab==='我的上传'?x.mine:x.marked)
+ const academic=home&&(!path||under(path,'学科课程'))
+ let filters=''
+ if(academic){
+  const courseOf=x=>x.folder.startsWith('学科课程/')&&!x.folder.endsWith('待补充培养方案')?x.folder.split('/').at(-2):''
+  const distinct=a=>[...new Set(a.filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh'))
+  const courses=distinct(list.map(courseOf))
+  if(!courses.includes(course))course=''
+  if(course)list=list.filter(x=>courseOf(x)===course)
+  const teachers=distinct(list.map(x=>x.teacher))
+  if(teacher!=='未标注教师'&&!teachers.includes(teacher))teacher=''
+  if(teacher)list=list.filter(x=>teacher==='未标注教师'?!x.teacher:x.teacher===teacher)
+  filters=`<div class="facets"><label>课程<select id="course" aria-label="课程"><option value="">全部课程</option>${opt(courses,course)}</select></label><label>授课教师<select id="teacher" aria-label="授课教师"><option value="">全部教师</option>${opt([...teachers,'未标注教师'],teacher)}</select></label>${btn('resetFilters','重置','','link')}</div>`
+ }
+ if(q)list=list.filter(x=>[x.title,x.folder,x.author,x.teacher].join(' ').toLowerCase().includes(q.toLowerCase().trim()))
+ if(fmt&&fmt!=='全部格式')list=list.filter(x=>({'文档':['DOCX','DOC'],'PPT':['PPT','PPTX'],'图片':['JPG','JPEG','PNG','WEBP','GIF','BMP','TIF','TIFF','AVIF'],'链接':['网盘','官网']}[fmt]||[fmt]).includes(x.ext))
+ if(cost&&cost!=='全部价格')list=list.filter(x=>!!x.price===(cost==='付费'))
+ if(sort==='按名称')list.sort((a,b)=>a.title.localeCompare(b.title,'zh'))
+ if(sort==='评论最多')list.sort((a,b)=>b.comments-a.comments)
+ if(sort==='最近更新')list.sort((a,b)=>b.updated-a.updated)
+ el.innerHTML=`<div class="trail">${trail}</div>
+ ${path.endsWith('待补充培养方案')?'<p class="notice">这个年级和方向的正式课程表尚未录入，未套用其他年级的分类。</p>':''}
+ ${!home?btn('support','客服与问题反馈','','link'):''}
+ ${!home&&S.items.some(x=>x.mine&&(stale(x)||x.errors))?'<p class="notice">有资料收到报错，或网盘链接已超过 30 天未更新。请进入「我的上传」核对。</p>':''}
+ ${filters}
+ ${subs.length&&!course&&!teacher?`<div class="subgrid">${subs.map(n=>{let p=path+'/'+n;return btn('path',ic('folder',20)+esc(n)+'<small>'+S.items.filter(x=>x.status!=='hidden'&&under(x.folder,p)).length+'</small>',p)}).join('')}</div>`:''}
+ ${path==='学科课程'?'<p class="hint">请选择年级和培养方向。2023 级优师计划已按教务部原表整理，其他方向等待对应方案。</p>':''}
+ <div class="tools"><span>共 ${list.length} 份</span><select aria-label="资料格式" id="fmt">${opt(['全部格式','PPT','文档','PDF','图片','链接'],fmt)}</select><select aria-label="价格" id="cost">${opt(['全部价格','免费','付费'],cost)}</select><select aria-label="排序" id="sort">${opt(['最新发布','最近更新','按名称','评论最多'],sort)}</select></div>
+ ${list.slice(0,more).map(row).join('')||empty(q||fmt&&fmt!=='全部格式'||cost&&cost!=='全部价格'?'没有匹配的资料，试试其他筛选条件。':home?'这里还没有资料，欢迎上传第一份。':'这里暂时没有资料。',home?btn('upload','上传资料','','link'):btn('page','浏览资料库','资料库','link'))}
+ ${list.length>more?btn('more','加载更多 '+ic('down',16),'','loadmore'):''}`
+}
+const empty=(s,b='')=>`<div class="empty">${ic('mountain',42)}<p>${s}</p>${b}</div>`
+const stale=x=>x.ext==='网盘'&&Date.now()/1000-x.updated>2592000
+function row(x){
+ const typ=x.ext,category=typ==='PDF'?'red':typ.startsWith('PPT')?'orange':typ.startsWith('DOC')?'blue':'green'
+ const info=[x.folder.split('/').slice(-2).join(' / '),x.teacher?'授课教师 '+x.teacher:'',x.author,typ,size(x.size)].filter(Boolean).join('　·　')
+ return `<article class="row">${btn('item',`<span class="fileicon ${category}">${ic(['网盘','官网'].includes(typ)?'link':'files',23)}</span><span class="meta"><b>${esc(x.title)}</b><small>${esc(info)}</small>${x.reason?'<em>已退回 · '+esc(x.reason)+'</em>':x.status!=='public'?'<em>'+(x.status==='private'?'仅开发者可见 · 待核对':'已下架')+'</em>':''}${stale(x)?'<em>请核对链接有效期</em>':''}${x.errors?'<em>有报错</em>':''}</span><span class="count">${ic('chat',16)}${x.comments}</span><strong class="price ${x.price?'paid':''}">${money(x.price)}</strong>`,x.id,'file')}${btn('mark',ic('mark'),x.id,'icon '+(x.marked?'marked':''),x.marked?'取消收藏':'收藏')}</article>`
+}
+function deletedOrder(o){
+ const last={confirmed:'曾确认到账',paid:'曾标记付款，未核实',open:'未确认付款'}[o.status]
+ return last+' · 订单仅供对账。如已付款，请通过微信核对并协商处理。'
+}
+function orders(){
+ const seller=tab==='收款核实'
+ const orders=S.orders.filter(o=>!!o.seller===seller)
+ return `<h2>${tab}</h2><p class="hint">${seller?'请先在微信账单核对金额与订单备注。确认后，买家将获得访问权限。':'付款后由上传者核实，请勿重复付款。'}${btn('refresh','刷新状态','','link')}</p>`+orders.map(o=>`<article class="entry">${o.deleted?'<strong>资料已删除</strong>':btn('item',esc(o.title),o.item,'title')}<p>${money(o.amount)} · ${o.ref} · ${day(o.created)} · ${esc(o.buyerName)}</p><div class="flex">${o.deleted?deletedOrder(o):o.status==='confirmed'?'已解锁':o.status==='open'?'待付款或待重新核对':'等待核实'}${seller&&!o.deleted&&o.status==='paid'?btn('confirm','确认到账',o.id,'primary')+btn('reject','未查到',o.id,'link'):''}</div></article>`).join('')+(orders.length?'':empty('暂无订单'))
+}
+function community(){
+ $('#view').innerHTML=band('互助社区','发布资料需求，也可以给同学提供线索。',search())+`<div class="flex between section"><h2>资料需求</h2>${btn('postNew',ic('plus')+'发布需求','','primary')}</div><div id="posts"></div>`
+ filterPosts()
+}
+function filterPosts(){$('#posts').innerHTML=postList(S.posts.filter(p=>(p.title+p.author+p.body).toLowerCase().includes(q.toLowerCase().trim())))}
+function postList(a){
+ return a.map(p=>`<article class="entry">${btn('post',esc(p.title),p.id,'title')}<p>${esc(p.body.slice(0,180))}</p><small>${p.solved?'已解决':'寻找中'} · ${esc(p.author)} · ${day(p.created)} · ${p.comments} 条回复</small></article>`).join('')||empty(q?'没有找到相关需求。':'还没有需求，在这里说说你要找的资料。',btn('postNew','发布需求','','link'))
+}
+function developer(){
+ if(!S.user.admin)return
+ const c=S.settings,a=S.items.filter(x=>x.status==='private'),b=S.items.filter(x=>x.errors||x.status==='hidden')
+ $('#view').innerHTML=band('开发者工作台','调整站点外观与课程目录，核对本地资料。')+
+ `<div class="admin"><section><h2>站点设置</h2><form data-form="settings">${fld('站名','brand',c.brand,8)}${fld('副标题','subtitle',c.subtitle,30)}<label>主题色<select name="theme">${opt(['松柏','海蓝','赭石'],c.theme)}</select></label>${area('站内公告','notice',c.notice,200)}${submit('保存更改')}</form></section>
+ <section><h2>站点管理</h2><p>上传后直接发布。在资料详情中可以编辑、退回修改、下架或删除。</p>
+ <div class="flex">${btn('support','客服反馈 · '+S.unread+' 待回复','','light')}${btn('donate','打赏设置','','light')}</div>
+ ${S.bindKey?'<details><summary>首次绑定线上开发者</summary><p>仅在你自己的线上站点中使用。登录后点头像，选择绑定线上开发者，粘贴以下一次性绑定码。请勿分享。</p><input aria-label="绑定码" type="password" readonly value="'+esc(S.bindKey)+'"></details>':''}
+ ${a.length?btn('review','本地资料 '+ic('arrow'),'', 'light'):''}
+ <h2>新建文件夹</h2><form data-form="folder"><label>所属栏目<select name="root">${opt(roots)}</select></label>
+ ${fld('下级路径，用 / 分隔','foldername','',160,true,'例如　2024级/地理科学（优师计划）/专业核心课/气候学')}
+ <label class="check"><input name="course" type="checkbox" checked>学科课程自动建立 PPT、期末资料、教材、其他资料</label>${submit('新建目录')}</form></section></div>
+ <h2>报错与已下架资料</h2>${b.map(row).join('')||empty('暂时没有待处理的资料。')}`
+}
+function review(){dialog('核对本地资料',`<p class="hint">尚未对其他账号开放。请核对文件内容和分享权限。</p>${S.items.filter(x=>x.status==='private').map(row).join('')||empty('没有待核对资料。')}`)}
+function account(){
+ dialog('账号设置',`<h2>${esc(S.user.alias)}</h2><p>${S.user.admin?'开发者 · 可修改站点与管理资料':'普通成员 · 仅昵称对其他用户可见'}</p><form data-form="password">${fld('原密码','old','',128,true,'','password')}${fld('新密码','password','',128,true,'至少 8 位字符','password')}${submit('修改密码')}</form><hr>${S.claimable?btn('claim','绑定线上开发者','','link'):''}${btn('support','客服与问题反馈','','link')}${btn('donate','打赏开发者','','link')}${btn('logout',ic('exit')+'退出登录','','link')}`)
+}
+function payments(){return `<div class="radios"><label><input type="radio" name="charge" checked value="free">免费共享</label><label><input name="charge" type="radio" value="paid">收费资料</label></div>
+ <fieldset id="paybox" hidden disabled><label>价格（元）<input type="number" name="price" min="0.10" max="200" step="0.01" required placeholder="0.10 至 200.00"></label>
+ <label>微信收款码图片 · 限 5 MB<input type="file" required name="qr" accept="image/png,image/jpeg,image/webp"></label><small>买家扫码后，请到「我的空间」核对实际到账，再放行资料。请勿上传微信付款条码。</small></fieldset>
+ <label class="check"><input type="checkbox" name="rights" value="yes" required>我有权分享或出售此资料，已排除个人作业、隐私信息和未授权内容。</label>`}
+function write(x={},d={}){
+ const editing=!!x.id
+ const f=x.folder||S.folders.find(v=>under(v,path)&&(!course||v.split('/').at(-2)===course))||S.folders[0]
+ dialog(editing?'编辑资料':'上传资料',`<form data-form="${editing?'edit':'upload'}" data-id="${x.id||''}">
+ ${editing?'<input type="hidden" name="original" value="'+esc(d.original)+'">':''}
+ ${fld('资料名称','title',x.title,250,true,'填写课程与资料主题')}
+ ${fld('授课教师（选填）','teacher',x.teacher,70,false,'填写教师姓名，方便同学查找')}
+ <fieldset><label>保存到</label><div id="folderPicker"></div><input type="hidden" id="folderValue" name="folder"></fieldset>
+ ${editing?'':`<div class="radios"><label><input type="radio" name="mode" checked value="file">本地文件</label><label><input type="radio" name="mode" value="link">网盘链接</label></div>
+ <label id="filebox" class="drop">PPT、Word、PDF 或常见图片 · 限 100 MB<input type="file" name="file" required accept=".ppt,.pptx,.doc,.docx,.pdf,.png,.jpg,.jpeg,.gif,.bmp,.webp,.tif,.tiff,.avif"></label>`}
+ ${!editing||x.ext==='网盘'&&x.mine?`<fieldset id="linkbox" ${editing?'':'hidden disabled'}>${fld('网盘链接','link',d.link,1500,true,'https://','url')}${fld('提取码（选填）','code',d.code,120,false)}<small>请及时更新失效链接，每隔 30 天会在站内提醒核对。</small></fieldset>`:''}
+ ${area('资料说明（选填）','description',d.description)}${area('作者介绍（选填）','bio',d.bio,500)}
+ ${editing?'':`${payments()}`}
+ ${editing&&x.mine&&x.reason?`<div class="notice">退回原因　${esc(x.reason)}</div><label>价格（0 表示免费，收费 0.10 至 200 元）<input type="number" min="0" max="200" step="0.01" name="price" required value="${(x.price/100).toFixed(2)}"></label>`:''}
+ ${submit(editing?(x.reason&&x.mine?'修改并重新发布':'保存修改'):'发布资料',editing?'':'upload')}</form>`)
+ folderPicker(f)
+}
+function discuss(t,id,arr){
+ return `<hr><h3>${t==='post'?'回复':'评论与报错'} · ${arr.length}</h3><form data-form="comment" data-id="${id}" data-target="${t}">
+ <textarea name="body" aria-label="留言" required maxlength="1200" rows="3" placeholder="${t==='post'?'分享线索或回复需求':'留下使用反馈，或说明需要更正的位置'}"></textarea>
+ <div class="flex between">${t==='post'?'':`<select name="kind" aria-label="留言类型">${opt(['评论','报错','链接失效'])}</select>`}${submit('发送')}</div></form>
+ ${arr.map(c=>`<div class="comment"><small>${esc(c.author)} · ${day(c.created)} · ${esc(c.kind)}</small>${c.mine||S.user.admin?btn('delete','删除',t+'|'+id+'|'+c.id,'link'):''}<p>${esc(c.body)}</p></div>`).join('')}`
+}
+async function detail(i){
+ const x=it(i)
+ if(!x)return toast('资料已变动，请刷新页面')
+ const d=await api('item/'+i),o=d.order
+ const can=x.mine||S.user.admin
+ let action=''
+ if(d.access){
+  action=d.link?`<a class="primary" href="${esc(d.link)}" target="_blank" rel="noreferrer noopener">${ic('link')}打开${x.ext}</a>${d.code?'<p>提取码　'+esc(d.code)+'</p>':''}<small>外部网站 · ${esc(new URL(d.link).hostname)}</small>`:`<a class="primary" href="/file/${i}" download>${ic('dl')}下载 ${x.ext}　${size(x.size)}</a>`
+ }else if(!o)action=btn('order',ic('lock')+'微信扫码获取 · '+money(x.price),i,'primary')
+ else if(o.status==='paid')action=`<p>订单 ${o.ref} 正等待上传者核实，请勿重复付款。</p>`+btn('item','刷新状态',i,'link')
+ else action=`<p>用微信扫描上传者的收款码，支付 <b>${money(x.price)}</b>，备注订单号 <b>${o.ref}</b>。</p><img class="qr" src="/qr/${i}" alt="上传者提供的微信收款码"><small>请核对收款人及金额。扫码直接付给上传者，平台不代收，需人工核实。</small>${btn('paid','我已付款，通知上传者',o.id+'|'+i,'primary')}`
+ dialog(x.title,`${x.reason?'<p class="notice">已退回 · '+esc(x.reason)+'</p>':''}<small>${esc(x.folder.replaceAll('/',' › '))}</small>
+ <div class="flex between"><p>${esc(x.author)} · ${day(x.created)} · ${money(x.price)}</p>${btn('mark',ic('mark')+(x.marked?'已收藏':'收藏'),i,'link '+(x.marked?'marked':''))}</div>
+ ${x.teacher?'<p>授课教师　'+esc(x.teacher)+'</p>':''}${d.description?'<p>'+esc(d.description)+'</p>':''}${d.bio?'<h3>作者介绍</h3><p>'+esc(d.bio)+'</p>':''}
+ ${x.status==='private'?'<p class="notice">本地待核对。请检查内容与授权，确认不含作业和个人信息。</p>':''}
+ ${x.ext==='网盘'?'<p class="hint">链接更新于 '+day(x.updated)+(stale(x)?'，请及时检查是否有效。':'。失效时请在下方报错。')+'</p>':''}
+ ${d.access&&['JPG','JPEG','GIF','PNG','AVIF','WEBP','BMP'].includes(x.ext)?`<a href="/preview/${i}" target="_blank" rel="noopener"><img class="preview" src="/preview/${i}" alt="${esc(x.title)}"></a>`:''}
+ <div class="access">${d.access&&x.ext==='PDF'?`<a class="link" href="/preview/${i}" target="_blank" rel="noopener">在线预览 PDF ↗</a>`:''}${action}</div>
+ ${can?'<div class="flex">'+btn('edit',ic('edit',16)+'编辑资料',i,'link')+(x.reason?'':btn('visibility',x.status==='private'?'核对并发布':x.status==='public'?'下架资料':'重新上架',i,'link'))+(S.user.admin&&x.owner&&!x.mine&&x.status==='public'?btn('return','退回修改',i,'link'):'')+(d.canDelete?btn('removeItem','删除资料',i+'|'+d.original,'link'):'')+'</div>':''}
+ ${discuss('item',i,d.comments)}`)
+ modal.dataset.target='item';modal.dataset.id=i
+}
+async function post(i){
+ const p=S.posts.find(p=>p.id==i)
+ const d=await api('post/'+i)
+ dialog(p.title,`<small>${esc(p.author)} · ${day(p.created)} · ${p.solved?'已解决':'寻找中'}</small><p>${esc(p.body)}</p>
+ ${p.mine||S.user.admin?'<div class="flex">'+btn('solve',p.solved?'重新开放':'标为已解决',i,'link')+btn('delete','删除需求','post|'+i,'link')+'</div>':''}
+ ${discuss('post',i,d.comments)}`)
+ modal.dataset.target='post';modal.dataset.id=i
+}
+document.addEventListener('input',e=>{
+ if(e.target.id==='query'){q=e.target.value;more=30;page==='互助社区'?filterPosts():renderList()}
+})
+document.addEventListener('change',e=>{
+ const t=e.target
+ if(t.id==='course'||t.id==='teacher'){
+ if(t.id==='course'){course=t.value;teacher=''}else teacher=t.value
+ more=30;renderList()
+ }else if(['fmt','cost','sort'].includes(t.id)){
+ fmt=$('#fmt').value;cost=$('#cost').value;sort=$('#sort').value;more=30;renderList()
+ }else if(t.name==='mode'){
+ const file=t.value==='file'
+ $('#filebox').hidden=$('[name=file]').disabled=!file
+ $('#linkbox').hidden=$('#linkbox').disabled=file
+ }else if(t.name==='charge')$('#paybox').hidden=$('#paybox').disabled=t.value==='free'
+ else if(t.name==='file'&&t.files[0]&&!$('[name=title]').value)$('[name=title]').value=t.files[0].name.replace(/\.[^.]+$/,'').slice(0,250)
+})
+document.addEventListener('submit',async e=>{
+ e.preventDefault()
+ const form=e.target,{form:a,id,target}=form.dataset, data=new FormData(form)
+ if(id)data.set('id',id)
+ if(target)data.set('target',target)
+ if(a==='folder')data.set('path',data.get('root')+'/'+data.get('foldername').trim())
+ if(['upload','visibility'].includes(a)&&data.get('charge')==='free')data.set('price','0')
+ const b=form.querySelector('[type=submit]');b.disabled=true
+ try{
+ const res=await api(a,data)
+ if(a==='register'||a==='login'){reg=false;reset();page='资料库'}
+ if(a==='upload'){reset();page='我的空间';tab='我的上传'}
+ if(a==='post')q=''
+ await load()
+ if(a==='tickets'||a==='reply')await helpdesk()
+ else if(a==='tip')await tip()
+ else if(a==='comment')target==='item'?await detail(id):await post(id)
+ else if(a==='upload'||a==='edit'||a==='visibility')await detail(id||res.id)
+ else if(a==='post')await post(res.id)
+ else modal.close()
+ toast(({login:'已登录',register:'注册成功',password:'密码已修改',upload:'资料已发布',visibility:'资料已发布',post:'需求已发布',folder:'目录已建立',comment:'已发送'})[a]||'已保存')
+ }catch(err){toast(err.message)}finally{b.disabled=false}
+})
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('[data-act]')
+ if(!b)return
+ const {act:a,v}=b.dataset
+ b.disabled=true
+ try{
+ switch(a){
+ case 'auth':reg=!!+v;auth();break
+ case 'eye':{const input=b.previousElementSibling;input.type=input.type==='password'?'text':'password';b.innerHTML=ic(input.type==='text'?'hide':'eye');b.title=input.type==='text'?'隐藏密码':'显示密码';b.setAttribute('aria-label',b.title);break}
+ case 'note':dialog('地貌手记',`<div class="terrain"></div><h2>${notes[scene][0]}</h2><p>${notes[scene][1]}</p>${btn('nextnote','下一篇 '+ic('arrow'),'','link')}`);break
+ case 'nextnote':scene=(scene+1)%notes.length;$('.fieldnote button').innerHTML=ic('compass',25)+'<span>地貌手记</span><i></i>'+notes[scene][0]+ic('more',16);$('.fieldnote button').click();break
+ case 'close':modal.close();break
+ case 'page':reset();page=v;await load();window.scrollTo(0,0);break
+ case 'path':reset();path=v;library();if(innerWidth<760)$('#results').scrollIntoView({block:'start'});break
+ case 'tab':reset();tab=v;library();break
+ case 'resetFilters':course=teacher=q=fmt=cost=sort='';more=30;$('#query').value='';renderList();break
+ case 'clear':q='';$('#query').value='';$('#query').focus();page==='互助社区'?filterPosts():renderList();break
+ case 'more':more+=30;renderList();break
+ case 'refresh':await load();break
+ case 'upload':write();break
+ case 'edit':write(it(v),await api('item/'+v));break
+ case 'account':account();break
+ case 'support':await helpdesk();break
+ case 'donate':await tip();break
+ case 'clearTip':if(confirm('确认撤下打赏码？')){await api('tip',{clear:'yes'});await tip()}break
+ case 'return':sendBack(v);break
+ case 'claim':dialog('绑定线上开发者',`<form data-form="claim">${fld('本机开发者工作台提供的绑定码','key','',128,true,'','password')}${submit('绑定此账号')}</form>`);break
+ case 'logout':await api('logout',{});modal.close();await load();break
+ case 'plan':dialog('培养方案','<p>目前已收录北京师范大学（珠海校区）2023 级本科生培养方案 · 地理科学（优师计划）。共 9 组课程，92 个课程与模块。其他年级、公费师范和非师范方向单独管理。</p><a class="link" href="https://geo.bnuzh.edu.cn/jyjx/bksjy/zyjsrcpy/index.htm" target="_blank" rel="noreferrer">查看地理系专业概览 ↗</a>');break
+ case 'about':dialog('资料使用说明','<h3>分享前请核对</h3><p>只上传有权分享的内容，排除个人作业、成绩、私人联系方式和未授权教材。网盘分享请及时续期，收到报错后可在「我的上传」编辑链接。</p><h3>扫码与核实</h3><p>请先确认资料和收款人信息。上传者在微信核对到账后，进入「我的空间」的「收款核实」放行。遇到问题可在资料页留言，请勿公开支付截图或个人信息。</p><h3>账号信息</h3><p>本平台保存注册时填写的姓名和学号，公开互动仅显示昵称。请勿分享密码，谨慎打开外部链接或含宏文件。</p>');break
+ case 'item':await detail(v);break
+ case 'review':review();break
+ case 'mark':await api('mark',{id:v});await load();if(modal.open){if($('.modalhead h2').textContent==='核对本地资料')review();else await detail(v)}break
+ case 'order':await api(a,{id:v});await detail(v);break
+ case 'paid':{const [id,i]=v.split('|');if(confirm('确认已通过微信支付并备注订单号？')){await api(a,{id});await load();await detail(i)}break}
+ case 'reject':case 'confirm':if(confirm(a==='confirm'?'已在微信账单核对订单号与金额，确定解锁？':'未查到这笔收入，将订单退回买家核对？')){await api(a,{id:v});await load();toast('订单已更新')}break
+ case 'removeItem':{
+ const [id,original]=v.split('|'),x=it(id)
+ if(!x)break
+ const warning=x.price?'\\n已购买者也会立即失去站内访问权。订单仅供对账，不会自动退款。请先处理待核实款项。如需保留买家访问，请改用下架。':''
+ if(confirm('确认永久删除《'+x.title+'》？\\n平台资料、评论和收藏将一并删除，无法恢复。电脑和网盘中的原件不受影响。'+warning)){
+   await api('delete',{target:'item',id,original,confirm:'yes'})
+   modal.close();await load();toast('资料已删除')
+ }
+ break}
+ case 'visibility':{
+ const x=it(v)
+ if(x.status==='private'){
+  dialog('发布本地资料',`<h3>${esc(x.title)}</h3><p>发布后平台会保存独立副本。请确认你已核对文件内容，并拥有相应的分享或销售授权。</p><form data-form="visibility" data-id="${v}">${payments()}${submit('确认发布')}</form>`)
+ }else if(confirm(x.status==='public'?'下架后不再接受新订单，已解锁的买家仍可访问。':'确认重新上架？')){await api(a,{id:v});modal.close();await load();toast('资料状态已更新')}
+ break}
+ case 'postNew':dialog('发布需求',`<form data-form="post">${fld('标题','title','',100,true,'你需要什么地理资料？')}${area('具体需求','body','',1600,true)}${submit('发布需求')}</form>`);break
+ case 'post':await post(v);break
+ case 'solve':await api(a,{id:v});await load();await post(v);break
+ case 'delete':{const [t,i,c]=v.split('|');if(confirm('确认删除？')){await api(a,{id:c||i,target:c?'comment':'post'});await load();if(!c)modal.close();else if(t==='item')await detail(i);else await post(i)}break}
+ }
+ }catch(err){toast(err.message)}finally{b.disabled=false}
+})
+load().catch(e=>{root.textContent='连接失败，请确认本地服务已启动并刷新页面。'})
+
+// Poll a lightweight database revision. Never replace an unfinished submission.
+const banner=$('#connection')
+function statusLine(message){
+ if(message)(modal.open?modal:document.body).append(banner)
+ banner.textContent=message
+ banner.hidden=!message
+}
+const busy=()=>loading||document.querySelector('button:disabled')||document.hidden
+document.addEventListener('input',e=>{
+ const f=e.target.closest('.paper form, .admin form')
+ if(f)f.dataset.changed='1'
+})
+function dirty(){
+ return [...document.querySelectorAll('.paper form, .admin form')].some(f=>f.dataset.changed==='1')
+}
+async function synchronize(){
+ if(!S||syncing||busy())return
+ syncing=true
+ try{
+  const before=epoch
+  const signal=AbortSignal.timeout(10000)
+  const response=await fetch('/api/sync',{cache:'no-store',signal})
+  if(!response.ok)throw Error()
+  const meta=await response.json()
+  if(busy()||epoch!==before)return
+  if(meta.release!==document.documentElement.dataset.release){
+   if(modal.open||dirty()){pendingUpdate=true;statusLine('新版本已就绪，完成填写并关闭窗口后将自动更新。');return}
+   location.reload();return
+  }
+  const sameUser=meta.account===(S.user?.id||0)
+  if(sameUser&&meta.revision===S.revision&&!pendingUpdate){statusLine('');return}
+  if(!sameUser){
+   modal.close();reg=false;page='资料库';reset();pendingUpdate=false
+   await load();statusLine('');return
+  }
+  if((modal.open&&!modal.dataset.target)||(page==='开发者'&&dirty())){
+    pendingUpdate=true;statusLine('资料已有更新，完成当前操作后自动同步。');return
+  }
+  const data=await api('state')
+  if(busy()||before!==epoch)return
+  if((data.user?.id||0)!==meta.account)return
+  if((modal.open&&!modal.dataset.target)||(page==='开发者'&&dirty()))return
+  const {target,id}=modal.dataset
+  const focus=document.activeElement
+  const searchActive=focus?.id==='query'
+  const start=focus?.selectionStart,end=focus?.selectionEnd
+  const y=scrollY
+  S=data;pendingUpdate=false
+  document.title=S.settings.brand+' · 地理资料库'
+  document.body.dataset.theme=S.settings.theme
+  if(S.user){
+   if(page==='开发者'&&!S.user.admin)page='资料库'
+   shell()
+   if(searchActive&&$('#query')){$('#query').focus({preventScroll:true});$('#query').setSelectionRange(start,end)}
+   window.scrollTo(0,y)
+  }else{
+   $('.mast strong').textContent=S.settings.brand
+   $('.mast p').textContent=S.settings.subtitle
+  }
+  if(modal.open&&target){
+   if(target==='item'?!it(id):!S.posts.some(p=>p.id==id)){
+     modal.close();toast('该内容已删除或下架')
+   }else if(modal.querySelector('textarea')?.value||modal.contains(focus)&&['TEXTAREA','SELECT'].includes(focus.tagName)){
+     pendingUpdate=true
+     statusLine('当前内容已更新，发送或关闭留言后同步。');return
+   }else{
+     const y=modal.scrollTop
+     if(target==='item')await detail(id);else await post(id)
+     modal.scrollTop=y
+   }
+  }
+  statusLine('')
+ }catch{statusLine('同步暂时中断，正在自动重连。')}finally{syncing=false}
+}
+setInterval(synchronize,3000)
+window.addEventListener('online',synchronize)
+window.addEventListener('pageshow',synchronize)
+document.addEventListener('visibilitychange',synchronize)
+modal.addEventListener('close',()=>{if(pendingUpdate)setTimeout(synchronize,100)})

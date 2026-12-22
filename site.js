@@ -256,7 +256,15 @@ function payments(){return `<div class="radios"><label><input type="radio" name=
  <label class="check"><input type="checkbox" name="rights" value="yes" required>我有权分享或出售此资料，已排除个人作业、隐私信息和未授权内容。</label>`}
 function write(x={},d={}){
  const editing=!!x.id
- const f=editing?(x.folder||''):path||''
+ let f=editing?(x.folder||''):path||''
+ if(!editing&&group&&(!path||under(path,'学科课程'))){
+  const found=S.folders.filter(v=>under(v,path)&&v.startsWith('学科课程/')&&v.split('/')[1]===group&&(!subject||v.split('/')[2]===subject)&&(!course||v.split('/').at(-2)===course)&&(!kind||v.split('/').at(-1)===kind))
+  if(found.length){
+   const parts=found[0].split('/')
+   while(parts.length>1&&!found.every(v=>under(v,parts.join('/'))))parts.pop()
+   if(parts.length>f.split('/').length)f=parts.join('/')
+  }
+ }
  const targetYear=editing?x.cohort:year
  dialog(editing?'编辑资料':'上传资料',`<form data-form="${editing?'edit':'upload'}" data-id="${x.id||''}">
  ${editing?'<input type="hidden" name="original" value="'+esc(d.original)+'">':''}
@@ -441,9 +449,11 @@ async function bindOnline(){
 function openFeedbackLink(){
  if(location.hash!=='#feedback'||!S?.user||modal.open)return
  history.replaceState(null,'',location.pathname)
- document.querySelector('[data-act=feedback],[data-act=support]')?.click()
+ if(!S.user.guest)helpdesk().catch(err=>toast(err.message))
+ else dialog('问题反馈','<p>请登录后提交反馈。</p>'+btn('logout','前往登录','','primary'))
 }
 modal.addEventListener('close',openFeedbackLink)
+window.addEventListener('hashchange',openFeedbackLink)
 load().then(bindOnline).then(rightsReminder).catch(()=>{if(!S)root.textContent='站点正在连接中，请稍后刷新重试。'})
 
 // Poll a lightweight database revision. Never replace an unfinished submission.

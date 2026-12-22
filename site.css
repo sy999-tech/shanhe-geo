@@ -305,3 +305,27 @@ footer button+button{margin-left:10px}
 .board-guide small{margin-top:16px}
 form[data-form=announcement] textarea{min-height:210px}
 @media(max-width:850px){.board-body{grid-template-columns:1fr;gap:10px;margin-top:18px}.band .signature{display:block;border:none;padding:0;margin:3px 0 0}.mast .signature{margin:4px 0 0 55px}.bulletin .board-jump{grid-column:1;grid-row:1;justify-self:start}.board-title{min-height:135px}}
+.home-tip{position:absolute;right:clamp(24px,3vw,40px);top:50%;transform:translateY(-50%);display:grid;grid-template-columns:56px 1fr;gap:11px 13px;background:#fffaf0fa;color:#1e483d;text-align:left;padding:17px 20px 18px;border-radius:15px;border:1px solid #fffef7;box-shadow:0 5px 22px #23372826;transition:box-shadow .18s ease}
+.home-tip:hover{box-shadow:0 6px 25px #182f3140}
+.home-tip .tea{width:56px;height:56px;grid-row:1;align-self:center}
+.tip-copy{display:grid;gap:4px}
+.tip-copy b{font:700 20px/1.35 var(--serif);letter-spacing:.035em}
+.tip-copy span{color:#635949;font-size:12px;line-height:1.55}
+.tip-action{grid-column:1/-1;display:flex;justify-content:center;align-items:center;gap:7px;padding:8px 16px;border-radius:8px;background:#ac4729;color:white;font-size:14px;font-weight:600;line-height:1.55;white-space:nowrap}
+.home-tip:hover .tip-action,.home-tip:focus-visible .tip-action{background:#91361d}
+@media(min-width:881px) and (max-width:1020px){.band .search{max-width:54%}.home-tip{right:22px;padding:14px 16px}}
+@media(max-width:880px){
+ .band:has(.home-tip){overflow:visible;margin-bottom:98px}
+ .band:has(.home-tip):before{border-radius:inherit}
+ .home-tip{top:calc(100% + 12px);transform:none;right:0;left:0;width:100%;grid-template-columns:48px 1fr auto;padding:11px 15px;gap:10px;border:1px solid #ead9bd;border-radius:12px;background:#fff8ea;box-shadow:none}
+ .home-tip .tea{width:46px;height:46px}
+ .home-tip .tip-action{grid-column:3;min-height:40px;padding:8px 14px}
+ .tip-copy b{font-size:17px}.tip-copy{gap:2px}
+}
+@media(max-width:460px){
+ .home-tip{padding:10px;gap:7px;grid-template-columns:36px 1fr auto}
+ .home-tip .tea{width:36px;height:42px}
+ .home-tip .tip-action{font-size:13px;padding:8px 10px;gap:4px}
+ .tip-copy span{font-size:11px}
+}
+@media(max-width:376px){.home-tip .tea{display:none}.home-tip{grid-template-columns:1fr auto}.home-tip .tip-action{grid-column:2}.tip-copy span{font-size:10px}}

@@ -9,6 +9,10 @@ async function helpdesk(){
  ${S.user.admin?`<form data-form="reply" data-id="${x.id}">${area('回复','reply',x.reply,1500,true)}${submit('发送回复')}</form>`:''}</div>`).join('')||'<small>暂无反馈</small>'}`)
 }
 async function tip(){
+ if(S.user.guest){
+  dialog('支持山河集','<p>感谢你支持资料整理与网站维护。登录后即可查看开发者的微信收款码，打赏完全自愿。</p>'+btn('logout','前往登录','','primary'))
+  return
+ }
  const {ready}=await api('tip')
  dialog('打赏开发者',`<p>感谢支持山河集的运营与维护。打赏完全自愿，不影响账号权限或资料获取。</p>
  <div class="access">${ready?'<img class="qr" src="/tip.png" alt="开发者微信收款码"><small>微信扫码，自选金额，请先核对收款人。</small>':'开发者尚未设置打赏收款码。'}</div>

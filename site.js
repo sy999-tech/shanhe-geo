@@ -190,11 +190,24 @@ function children(p){
  const start=p?p+'/':''
  return [...new Set(S.folders.filter(f=>f.startsWith(start)).map(f=>f.slice(start.length).split('/')[0]))]
 }
+function homeTip(){
+ return `<button type="button" class="home-tip" data-act="donate" aria-label="微信打赏开发者">
+ <svg class="tea" aria-hidden="true" width="62" height="62" viewBox="0 0 72 72" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+ <ellipse cx="33" cy="58" rx="27" ry="4" fill="#e2c49a" stroke="none"/>
+ <path d="M18 25h33v15c0 11-6 15-16 15h-2c-10 0-15-6-15-16Z" fill="#fff9e9"/>
+ <path d="M51 29c16-5 14 15 0 15M13 56h44M25 19c3-4-5-5-1-10m11 10c5-6-6-6-1-13m10 13c5-5-4-6 0-9"/>
+ <path d="M19 42l9-9 6 6 6-8 10 11v2q-3 11-16 11-12 0-15-11Z" fill="#417961"/>
+ <path d="M21 45l7-7 3 3m2 3 7-8 5 6" stroke="#e5f2db" stroke-width="1.6"/>
+ <circle cx="35" cy="31" r="2.8" stroke="none" fill="#d97346"/></svg>
+ <span class="tip-copy"><b>支持山河集</b><span>感谢你支持资料整理与网站维护</span></span>
+ <span class="tip-action"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21 3.5 12.6C-2.4 6.7 5.8-1.5 12 5.1c6.2-6.6 14.4 1.6 8.5 7.5Z"/></svg>微信打赏</span>
+ </button>`
+}
 function library(){
  const home=page==='资料库'
  if(!home&&!tab)tab=S.items.some(x=>x.reason&&x.mine)?'我的上传':'我的收藏'
  const mine=['我的收藏','我的上传','我的订单','收款核实','我的需求']
- $('#view').innerHTML=band(home?'地理资料库':S.user.alias,home?S.settings.subtitle:`${S.user.admin?'开发者':'成员'} · ${S.items.filter(x=>x.mine).length} 份上传，${S.items.filter(x=>x.marked).length} 份收藏`,home?search():btn('account',ic('user')+'账号设置','','light'))+
+ $('#view').innerHTML=band(home?'地理资料库':S.user.alias,home?S.settings.subtitle:`${S.user.admin?'开发者':'成员'} · ${S.items.filter(x=>x.mine).length} 份上传，${S.items.filter(x=>x.marked).length} 份收藏`,home?search()+homeTip():btn('account',ic('user')+'账号设置','','light'))+
  `<div class="layout"><aside><h3>${home?'资料目录':'我的空间'}</h3>
  ${home?[['','全部资料','grid'],...roots.map((s,i)=>[s,s,['book','map','files'][i]])].map(([v,n,icon])=>btn('path',ic(icon)+n+'<small>'+S.items.filter(x=>under(x.folder,v)&&x.status!=='hidden').length+'</small>',v,(!v&&!path||v&&under(path,v))?'active':'')).join(''):mine.map((n,i)=>btn('tab',ic(['mark','upload','files','shield','chat'][i])+n+(i===3&&pending()?' ('+pending()+')':''),n,n===tab?'active':'')).join('')}
  ${home?`<div class="sidebottom">${btn('plan',ic('compass')+'培养方案'+ic('more',14))}${btn('about',ic('shield')+'分享须知'+ic('more',14))}</div>`:''}</aside>

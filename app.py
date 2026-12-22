@@ -1,5 +1,5 @@
 """山河集 · local-first geography library."""
-import members, continuity
+import members, continuity, proofs
 import os, sys, hashlib, sqlite3, json, re, time, secrets, shutil, zipfile, warnings
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -47,7 +47,7 @@ def revision():
 BACKEND=hashlib.sha256(Path(__file__).read_bytes()+(BASE/'members.py').read_bytes()).hexdigest()
 def release():
     version=hashlib.sha256(BACKEND.encode())
-    for name in ('preview_pdf.py','index.html','static/site.css','static/site.js','static/members.js','static/pay-reminder.js','static/support.js','static/recovery-ui.js','static/mark.svg','static/atlas.png'):
+    for name in ('proofs.py','static/checkout.js','preview_pdf.py','index.html','static/site.css','static/site.js','static/members.js','static/pay-reminder.js','static/support.js','static/recovery-ui.js','static/mark.svg','static/atlas.png'):
         stat=(BASE/name).stat()
         version.update(f'{stat.st_size}-{stat.st_mtime_ns}'.encode())
     return version.hexdigest()[:20]
@@ -262,6 +262,7 @@ def init():
         sql("insert or ignore into receipts(uid,label,digest,png) values(?,?,?,?)",x['owner'],'微信收款码 '+str(x['id']),digest,png)
         rid=one('select id from receipts where uid=? and digest=?',x['owner'],digest)[0]
         sql('update items set qr=? where id=?', 'saved:'+str(rid), x['id'])
+    proofs.init(db())
     db().commit()
 def prune_folders():
     sql("""delete from folders where (path in ('教学资源/教学设计','教学资源/PPT 课件') or path like '学科课程/拓展与补充/日语/%')
@@ -334,7 +335,7 @@ def headers(r):
     return r
 @app.get('/health')
 def health():
-    return jsonify(ok=True,dbCopy=bool(backups.copies()) if persistent else False,storage=bool(not CLOUD or os.getenv('RAILWAY_VOLUME_MOUNT_PATH')),bucket=bool(os.getenv('BUCKET')))
+    return jsonify(ok=True,ocr=bool(shutil.which("tesseract")),dbCopy=bool(backups.copies()) if persistent else False,storage=bool(not CLOUD or os.getenv('RAILWAY_VOLUME_MOUNT_PATH')),bucket=bool(os.getenv('BUCKET')))
 @app.get('/')
 def home():
     version=release()
@@ -434,10 +435,11 @@ def state():
     where i.status!='deleted' and (i.status='public' or ? or i.owner=? or exists(select 1 from orders where item=i.id and buyer=? and status in ('paid','confirmed')))
     order by i.created desc,i.id desc""",g.uid,g.uid,g.admin,g.uid,g.uid)
     posts=rows("""select p.*,u.alias author,p.owner=? mine,(select count(*) from comments where target='post' and tid=p.id) comments from posts p join users u on u.id=p.owner order by p.id desc""",g.uid)
-    orders=rows("""select o.*,i.title,i.status='deleted' deleted,u.alias buyerName,i.owner=? seller
+    orders=rows("""select o.*,i.title,i.status='deleted' deleted,u.alias buyerName,s.uid=? seller,p.mode proofMode
         from orders o join items i on i.id=o.item join users u on u.id=o.buyer
+        join order_sellers s on s.oid=o.id left join payment_proofs p on p.oid=o.id
         where (o.buyer=? and (i.status in ('public','deleted') or o.status!='open'))
-           or (i.owner=? and o.status!='open') order by o.id desc""",g.uid,g.uid,g.uid)
+           or (s.uid=? and o.status!='open') order by o.id desc""",g.uid,g.uid,g.uid)
     for x in items:
         if x['status']=='hidden' and (x['mine'] or g.admin):
             reason=one('select reason from returns where item=?',x['id'])
@@ -488,7 +490,8 @@ def detail(i):
     x=item(i)
     a=access(x)
     o=order_for(i)
-    return jsonify(id=i,checkoutPaused=bool(x['price'] and not a and seller_paused(x)),grade=x['grade'] if not g.guest and x['folder'].endswith('/期末资料') else '',canDelete=can_delete_item(x),original=etag(x) if x['owner']==g.uid or g.admin else None,description=x['description'],bio=x['bio'],link=x['link'] if a else None,code=x['code'] if a else None,access=a,order=dict(o) if o else None,comments=comments('item',i))
+    automatic=bool(o and one("select 1 from receipt_names n join receipts r on n.receipt=r.id where r.uid=? and 'saved:'||r.id=?",x['owner'],x['qr']))
+    return jsonify(id=i,proofEnabled=automatic,checkoutPaused=bool(x['price'] and not a and seller_paused(x)),grade=x['grade'] if not g.guest and x['folder'].endswith('/期末资料') else '',canDelete=can_delete_item(x),original=etag(x) if x['owner']==g.uid or g.admin else None,description=x['description'],bio=x['bio'],link=x['link'] if a else None,code=x['code'] if a else None,access=a,order=dict(o) if o else None,comments=comments('item',i))
 from flask import redirect
 from urllib.parse import quote
 def bucket():
@@ -901,6 +904,7 @@ def order():
 @app.post('/api/paid')
 def paid():
     sql('begin immediate')
+    sql("delete from payment_proofs where oid=? and mode='rejected' and oid in (select id from orders where buyer=?)",number(),g.uid)
     if request.form.get('ref'):
         check(one('select 1 from orders where id=? and ref=? and buyer=?',number(),request.form['ref'],g.uid),'订单已变更。若已经转账，请勿重复付款，请联系上传者。',409)
     check(sql("""update orders set status='paid' where id=? and buyer=? and status='open' and item in
@@ -909,8 +913,10 @@ def paid():
 @app.post('/api/confirm')
 @app.post('/api/reject')
 def confirm():
+    sql("begin immediate")
     s='confirmed' if request.path.endswith('confirm') else 'open'
     check(sql("update orders set status=? where id=? and status='paid' and item in (select id from items where owner=? and status!='deleted')",s,number(),g.uid).rowcount)
+    sql("update payment_proofs set mode=? where oid=? and mode='review'",'verified' if s=='confirmed' else 'rejected',number())
     return done()
 @app.post('/api/post')
 def post():
@@ -1058,6 +1064,7 @@ def save_contact():
     sql("insert or replace into metadata values('contact',?)",field('contact',350,False))
     sql('update revisions set id=id+1')
     return done()
+proofs.install(app,globals())
 members.install(app,db,sql,one,rows,check,done,field,number)
 from support import install
 install(app,globals())

@@ -418,15 +418,6 @@ function row(x){
  const info=[schoolInfo(x)||x.audience,x.cohort,x.folder.split('/').slice(-2).join(' / '),!x.materialYear&&x.teacher?'授课教师 '+x.teacher:'',byline(x),typ,size(x.size)].filter(Boolean).join('　·　')
  return `<article class="row">${btn('item',`<span class="fileicon ${category}">${ic(['网盘','官网'].includes(typ)?'link':'files',23)}</span><span class="meta"><b>${esc(x.displayTitle)}</b><small>${esc(info)}</small>${x.reason?'<em>已退回 · '+esc(x.reason)+'</em>':x.status!=='public'?'<em>'+(x.status==='private'?'仅开发者可见 · 待核对':'已下架')+'</em>':''}${stale(x)?'<em>请核对链接有效期</em>':''}${x.errors?'<em>有报错</em>':''}</span><span class="count">${ic('chat',16)}${x.comments}</span><strong class="price ${x.price?'paid':''}">${money(x.price)}</strong>`,x.id,'file')}${btn('mark',ic('mark'),x.id,'icon '+(x.marked?'marked':''),x.marked?'取消收藏':'收藏')}</article>`
 }
-function deletedOrder(o){
- const last={confirmed:'曾确认到账',paid:'曾标记付款，未核实',open:'未确认付款'}[o.status]
- return last+' · 订单仅供对账。如已付款，请通过微信核对并协商处理。'
-}
-function orders(){
- const seller=tab==='收款核实'
- const orders=S.orders.filter(o=>!!o.seller===seller)
- return `<h2>${tab}</h2><p class="hint">${seller?'请先在微信账单核对金额与订单备注。确认后，买家将获得访问权限。':'付款后由上传者核实，请勿重复付款。'}${btn('refresh','刷新状态','','link')}</p>`+orders.map(o=>`<article class="entry">${o.deleted?'<strong>资料已删除</strong>':btn('item',esc(o.title),o.item,'title')}<p>${money(o.amount)} · ${o.ref} · ${day(o.created)} · ${esc(o.buyerName)}</p><div class="flex">${o.deleted?deletedOrder(o):o.status==='confirmed'?'已解锁':o.status==='open'?'待付款或待重新核对':'等待核实'}${seller&&!o.deleted&&o.status==='paid'?btn('confirm','确认到账',o.id,'primary')+btn('reject','未查到',o.id,'link'):''}</div></article>`).join('')+(orders.length?'':empty('暂无订单'))
-}
 function community(){
  $('#view').innerHTML=band('互助社区','发布资料需求，也可以给同学提供线索。',search())+`<div class="flex between section"><h2>资料需求</h2>${btn('postNew',ic('plus')+'发布需求','','primary')}</div><div id="posts"></div>`
  filterPosts()
@@ -460,7 +451,7 @@ function developer(){
 }
 function review(){dialog('核对本地资料',`<p class="hint">尚未对其他账号开放。请核对文件内容和分享权限。</p>${S.items.filter(x=>x.status==='private').map(row).join('')||empty('没有待核对资料。')}`)}
 function account(){
- dialog('账号设置',`<h2>${esc(S.user.alias)}</h2>${reminderControl()}<p>${S.user.admin?'开发者 · 可修改站点与管理资料':'普通成员 · 仅昵称对其他用户可见'}</p><form data-form="password">${fld('原密码','old','',128,true,'','password')}${fld('新密码','password','',128,true,'至少 8 位字符','password')}${submit('修改密码')}</form><p class="hint">修改密码后原恢复码失效，请重新生成并保存。</p><button type="button" class="link" data-recovery="bind">生成恢复码</button><hr>${S.claimable?btn('claim','绑定线上开发者','','link'):''}${btn('support','客服与问题反馈','','link')}${btn('donate','打赏开发者','','link')}${btn('receiptBook','我的收款码','','light')}${btn('logout',ic('exit')+'退出登录','','link')}`)
+ dialog('账号设置',`<h2>${esc(S.user.alias)}</h2>${reminderControl()}<p>${S.user.admin?'开发者 · 可修改站点与管理资料':'普通成员 · 仅昵称对其他用户可见'}</p><form class="profile-name" data-form="nickname">${fld('公开昵称','alias',S.user.alias,24)}<small>昵称显示在评论、社区和订单中。请勿填写学号。修改昵称不影响登录和微信收款设置。</small>${submit('保存昵称')}</form><hr><form data-form="password">${fld('原密码','old','',128,true,'','password')}${fld('新密码','password','',128,true,'至少 8 位字符','password')}${submit('修改密码')}</form><p class="hint">修改密码后原恢复码失效，请重新生成并保存。</p><button type="button" class="link" data-recovery="bind">生成恢复码</button><hr>${S.claimable?btn('claim','绑定线上开发者','','link'):''}${btn('support','客服与问题反馈','','link')}${btn('donate','打赏开发者','','link')}${btn('receiptBook','我的收款码','','light')}${btn('logout',ic('exit')+'退出登录','','link')}`)
 }
 function newReceipt(){
  return `<label>微信收款码图片 · 限 5 MB<input type="file" required name="qr" accept="image/png,image/jpeg,image/webp"></label>
@@ -469,7 +460,7 @@ function newReceipt(){
 }
 function receiptBook(){
  const saved=S.receipts.filter(r=>r.value!=='tip')
- dialog('我的收款码',`<p class="hint">上传一次，发布或编辑收费资料时就可以直接选用。</p>
+ dialog('我的收款码',`${btn('proofSettings','截图审核设置','','light')}<p class="hint">上传一次，发布或编辑收费资料时就可以直接选用。</p>
  ${saved.map(r=>`<div class="receipt-row"><img src="${esc(r.url)}" alt="微信收款码"><b>${esc(r.label)}</b>${btn('removeReceipt','移除',r.value.slice(6),'link')}</div>`).join('')}
  ${S.receipts.some(r=>r.value==='tip')?'<small>你的开发者打赏码也可以直接选用。请在打赏设置中管理。</small>':''}
  <form data-form="receipt"><input type="hidden" name="action" value="add">${newReceipt()}${submit('保存收款码')}</form>`)
@@ -528,7 +519,7 @@ function payments(x={}){
  return `<section class="sale">
  <div class="flex between"><h3>分享方式</h3><div class="radios"><label><input type="radio" name="charge" ${paid?'':'checked'} value="free">免费共享</label><label><input name="charge" type="radio" ${paid?'checked':''} value="paid">收费资料</label></div></div>
  <fieldset id="paybox" ${paid?'':'hidden disabled'}>
- <small>收费资料需要手动开放。核对微信账单后，请在「我的空间 → 收款核实」确认到账。</small>
+ <small>在「我的空间 → 收款核实」可为收款码设置截图自动解锁。未开启或识别未通过时，需核对微信账单后手动开放。</small>
  <label>价格（元）<input type="number" name="price" min="0.10" max="200" step="0.01" required placeholder="0.10 至 200.00" value="${paid?(x.price/100).toFixed(2):''}"></label>
  <label>微信收款码<select name="qrChoice">${options.map(r=>`<option value="${esc(r.value)}" data-image="${esc(r.url||'')}">${esc(r.label)}</option>`).join('')}</select></label>
  <div id="qrSample" class="receipt-row" ${first.url?'':'hidden'}><img ${first.url&&paid?'src="'+esc(first.url)+'"':''} alt="所选收款码"><small>请确认收款人。买家标记付款后，到「我的空间 → 收款核实」核对到账。</small></div>
@@ -681,8 +672,8 @@ async function detail(i){
   action=d.link?`<a class="primary" href="${esc(d.link)}" target="_blank" rel="noreferrer noopener">${ic('link')}打开${x.ext}</a>${d.code?'<p>提取码　'+esc(d.code)+'</p>':''}<small>外部网站 · ${esc(new URL(d.link).hostname)}</small>`:`<a class="primary" href="/file/${i}" download>${ic('dl')}下载 ${x.ext}　${size(x.size)}</a>`
  }else if(d.checkoutPaused)action='<p>暂时无法收款，请勿付款。若已付款，请联系开发者。</p>'+btn('support','联系客服','','link')
  else if(!o)action=btn('order',ic('lock')+'微信扫码获取 · '+money(x.price),i,'primary')
- else if(o.status==='paid')action=`<p>订单 ${o.ref} 正等待上传者核实，请勿重复付款。</p>`+btn('item','刷新状态',i,'link')
- else action=`<p>用微信扫描上传者的收款码，支付 <b>${money(x.price)}</b>，备注订单号 <b>${o.ref}</b>。</p><img class="qr" src="/qr/${i}?ref=${esc(o.ref)}" alt="上传者提供的微信收款码"><small>请核对收款人及金额。扫码直接付给上传者，平台不代收，需人工核实。</small>${btn('paid','我已付款，通知上传者',o.id+'|'+i+'|'+o.ref,'primary')}`
+ else if(o.status==='paid')action=`<p>订单 ${o.ref} 正等待上传者核实，请勿重复付款。</p>`+btn('paymentRecord','查看付款记录',o.id,'light')+btn('item','刷新状态',i,'link')
+ else action=proofCheckout(x,o,d.proofEnabled)
  dialog(x.displayTitle,`${x.reason?'<p class="notice">已退回 · '+esc(x.reason)+'</p>':''}<small>${esc(x.folder.replaceAll('/',' › '))}</small>
  <div class="flex between"><p>${esc(byline(x))} · 发布于 ${day(x.created)} · ${money(x.price)}</p>${btn('mark',ic('mark')+(x.marked?'已收藏':'收藏'),i,'link '+(x.marked?'marked':''))}</div>
  ${d.grade&&x.folder.endsWith('/期末资料')?'<div class="grade"><b>上传者成绩参考</b><p>'+esc(d.grade)+'</p><small>成绩由上传者提供，仅供参考。</small></div>':''}
@@ -736,11 +727,14 @@ document.addEventListener('submit',async e=>{
  if(['upload','visibility','edit'].includes(a)&&data.get('charge')==='free')data.set('price','0')
  const b=form.querySelector('[type=submit]');b.disabled=true
  try{
+ if(a==='proof')b.textContent='正在识别账单…'
  const res=await api(a,data)
  if(a==='register'||a==='login'){reg=false;reset();page='资料库'}
  if(a==='upload'){navigate('我的空间');tab='我的上传'}
  if(a==='post')q=''
  await load()
+ if(a==='proof'){await detail(form.dataset.item);toast(res.mode==='auto'?'凭证通过，资料已解锁':'已提交人工核实，请勿重复付款');return}
+ if(a==='proof-settings'){await proofSettings();toast(data.get('payee').trim()?'已启用截图审核':'已切换为人工核实');return}
  if(a==='tickets'||a==='reply')await helpdesk()
  else if(a==='tip')await tip()
  else if(a==='receipt')receiptBook()
@@ -751,7 +745,7 @@ document.addEventListener('submit',async e=>{
  if(a==='register'||a==='login'){await bindOnline();rightsReminder();if(modal.open)return}
  if(a==='bulk-pricing'){toast('已更新 '+res.changed+' 份资料，另有 '+(res.total-res.changed)+' 份设置未变');return}
  toast(({login:'已登录',register:'注册成功',password:'密码已修改',upload:'资料已发布',visibility:'资料已发布',post:'需求已发布',folder:'目录已建立',course:'课程已添加，目录已同步',announcement:'公告已保存',comment:'已发送'})[a]||'已保存')
- }catch(err){toast(err.message)}finally{b.disabled=false}
+ }catch(err){toast(err.message)}finally{b.disabled=false;if(a==='proof')b.textContent='提交付款截图'}
 })
 document.addEventListener('click',async e=>{
  const b=e.target.closest('[data-act]')
@@ -824,15 +818,17 @@ document.addEventListener('click',async e=>{
  case 'ownerLink':if(confirm('将在新窗口打开山河集线上站。请登录自己的账号并确认绑定。不要转发绑定链接。'))window.open('https://shanhe-geo-production.up.railway.app/#owner='+encodeURIComponent(S.bindKey),'_blank','noopener,noreferrer');break
  case 'claim':dialog('绑定线上开发者',`<form data-form="claim">${fld('本机开发者工作台提供的绑定码','key','',128,true,'','password')}${submit('绑定此账号')}</form>`);break
  case 'logout':await api('logout',{});modal.close();await load();break
- case 'plan':dialog('培养方案','<p>按年级和培养方向归档。已录入 2023 级地理科学（优师计划），其他方向可上传对应方案。</p><a class="link" href="https://geo.bnuzh.edu.cn/jyjx/bksjy/zyjsrcpy/index.htm" target="_blank" rel="noreferrer">查看地理系专业概览 ↗</a>'+btn('planList','查看或上传培养方案','','primary'));break
- case 'planList':modal.close();navigate('资料库');path='教务资料/培养方案';shell();break
- case 'about':dialog('资料使用说明','<p class="notice">'+internalNote+'</p><h3>分享前请核对</h3><p>只上传有权分享的内容，排除个人作业、成绩、私人联系方式和未授权教材。网盘分享请及时续期，收到报错后可在「我的上传」编辑链接。</p><h3>扫码与核实</h3><p>请先确认资料和收款人信息。上传者在微信核对到账后，进入「我的空间」的「收款核实」放行。遇到问题可在资料页留言，请勿公开支付截图或个人信息。</p><h3>账号信息</h3><p>本平台保存注册时填写的姓名和学号，公开互动仅显示昵称。请勿分享密码，谨慎打开外部链接或含宏文件。</p>');break
+ case 'plan':modal.close();navigate('资料库');path='教务资料/培养方案';shell();break
+ case 'about':dialog('资料使用说明','<p class="notice">'+internalNote+'</p><h3>分享前请核对</h3><p>只上传有权分享的内容，排除个人作业、成绩、私人联系方式和未授权教材。网盘分享请及时续期，收到报错后可在「我的上传」编辑链接。</p><h3>扫码与核实</h3><p>请先确认资料和收款人信息。上传者可在「我的空间 → 收款核实」开启截图审核。截图审核通过即解锁，实际到账请核对微信账单。遇到问题可在资料页留言，请勿公开支付截图或个人信息。</p><h3>账号信息</h3><p>本平台保存注册时填写的姓名和学号，公开互动仅显示昵称。请勿分享密码，谨慎打开外部链接或含宏文件。</p>');break
  case 'item':await detail(v);break
  case 'review':review();break
  case 'mark':await api('mark',{id:v});await load();if(modal.open){if($('.modalhead h2').textContent==='核对本地资料')review();else await detail(v)}break
  case 'order':await api(a,{id:v,price:it(v).price});await load();await detail(v);break
+ case 'proofSettings':await proofSettings();break
+ case 'paymentRecord':await paymentRecord(v);break
+ case 'verify-proof':if(confirm('已在微信账单核对这笔收入？')){await api(a,{id:v});await load();await paymentRecord(v)}break
  case 'paid':{const [id,i,ref]=v.split('|');if(confirm('确认已通过微信支付并备注订单号？')){await api(a,{id,ref});await load();await detail(i)}break}
- case 'reject':case 'confirm':if(confirm(a==='confirm'?'已在微信账单核对订单号与金额，确定解锁？':'未查到这笔收入，将订单退回买家核对？')){await api(a,{id:v});await load();toast('订单已更新')}break
+ case 'reject':case 'confirm':if(confirm(a==='confirm'?'已在微信账单核对订单号与金额，确定解锁？':'未查到这笔收入，将订单退回买家核对？')){await api(a,{id:v});await load();modal.close();toast('订单已更新')}break
  case 'removeItem':{
  const [id,original]=v.split('|'),x=it(id)
  if(!x)break
@@ -940,7 +936,7 @@ async function synchronize(){
   if(modal.open&&target){
    if(target==='item'?!it(id):!S.posts.some(p=>p.id==id)){
      modal.close();toast('该内容已删除或下架')
-   }else if(modal.querySelector('textarea')?.value||modal.contains(focus)&&['TEXTAREA','SELECT'].includes(focus.tagName)){
+   }else if(modal.querySelector('[name=proof]')?.files.length||modal.querySelector('textarea')?.value||modal.contains(focus)&&['TEXTAREA','SELECT'].includes(focus.tagName)){
      pendingUpdate=true
      statusLine('当前内容已更新，发送或关闭留言后同步。');return
    }else{

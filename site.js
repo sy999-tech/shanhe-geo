@@ -50,7 +50,7 @@ async function api(url,data){
 }
 const cohorts=['2023级','2024级','2025级','2026级']
 let subject='',year='',group='',course='',teacher='',kind=''
-function reset(){subject=year=kind=group=course=teacher=path=q=fmt=cost=sort=tab='';more=30}
+function reset(){schoolFilter={};subject=year=kind=group=course=teacher=path=q=fmt=cost=sort=tab='';more=30}
 let loading=0, epoch=0, pendingUpdate=false, syncing=false
 async function load(){
  const req=++epoch
@@ -214,6 +214,42 @@ function library(){
  <section class="results" id="results"></section></div>`
  renderList()
 }
+const schoolLabels={stage:'学段',schoolYear:'年级',edition:'版本',volume:'册次'}
+let schoolFilter={}
+const inSchool=f=>S.schoolFolders.includes(f)
+function schoolInfo(x){
+ return inSchool(x.folder)?['地理',...Object.keys(schoolLabels).map(k=>x[k])].filter(Boolean).join(' · '):''
+}
+function schoolChoices(key,stage){
+ if(key==='stage')return Object.keys(S.school)
+ return S.school[stage]?S.school[stage][key]:[...new Set(Object.values(S.school).flatMap(s=>s[key]))]
+}
+function schoolPanel(){
+ const fields=Object.entries(schoolLabels).map(([key,label])=>{
+  const opts=['',...schoolChoices(key,schoolFilter.stage)]
+  if(S.items.some(x=>x.folder===path&&!x[key]))opts.push('未标注')
+  return `<div class="school-line"><span>${label}</span><div role="group" aria-label="${label}">${opts.map(v=>`<button type="button" data-act="schoolFilter" data-field="${key}" data-v="${esc(v)}" aria-pressed="${(schoolFilter[key]||'')===v}">${esc(v||'全部')}</button>`).join('')}</div></div>`
+ }).join('')
+ return `<section class="school-panel"><div class="flex between"><h3>${ic('book',18)} 地理</h3><div class="flex">${S.schoolFolders.map((f,i)=>btn('schoolPath',i?'教学 PPT':'教材与教参',f,path===f?'active':'')).join('')}</div>${btn('clearSchool','重置','','link')}</div>${fields}</section>`
+}
+function schoolForm(folder,initial){
+ const box=$('#schoolForm')
+ const active=inSchool(folder)
+ box.disabled=box.hidden=!active
+ if(!active||box.children.length)return
+ const show=selected=>{
+  const stage=selected.stage||''
+  box.innerHTML='<legend>地理教材信息</legend>'+Object.entries(schoolLabels).map(([key,label])=>{
+   const isStage=key==='stage'
+   const choices=schoolChoices(key,stage)
+   const current=choices.includes(selected[key])?selected[key]:''
+   return `<label>${label}<select name="${key}" ${isStage?'required':!stage?'disabled':''}><option value="">${isStage?'请选择学段':'未标注'}</option>${opt(choices,current)}</select></label>`
+  }).join('')
+  box.querySelector('[name=stage]').onchange=e=>show({stage:e.target.value})
+ }
+ show(initial)
+}
+
 function renderList(){
  const el=$('#results'),home=page==='资料库'
  if(!home&&tab==='我的需求'){el.innerHTML=postList(S.posts.filter(p=>p.mine));return}
@@ -248,12 +284,15 @@ function renderList(){
   if(kind)list=list.filter(x=>courseOf(x)&&x.folder.split('/').at(-1)===kind)
   filters=`<div class="facets"><label>课程大类<select id="group" aria-label="课程大类"><option value="">全部大类</option>${opt(groups,group)}</select></label><label>课程类别<select id="subject" ${categories.length?'':'disabled'}><option value="">全部类别</option>${opt(categories,subject)}</select></label><label>具体课程<select id="course" aria-label="具体课程" ${group?'':'disabled'}><option value="">${group?'全部课程':'请先选大类'}</option>${opt(courses,course)}</select></label><label>授课教师<select id="teacher" aria-label="授课教师"><option value="">全部教师</option>${opt([...teachers,'未标注教师'],teacher)}</select></label><label>资料类型<select id="kind" aria-label="资料类型"><option value="">全部类别</option>${opt(types,kind)}</select></label>${btn('resetFilters','重置','','link')}</div>`
  }
- if(home){
+ if(home&&inSchool(path)){
+  filters=schoolPanel()
+  list=list.filter(x=>Object.entries(schoolFilter).every(([key,val])=>!val||(x[key]||'未标注')===val))
+ }else if(home){
   if(year)list=list.filter(x=>x.cohort===year||(!x.cohort&&year==='不限年级'))
   const years='<label>适用年级<select id="cohort"><option value="">全部年级</option>'+opt([...cohorts,'不限年级'],year)+'</select></label>'
   filters=filters?filters.replace('<div class="facets">','<div class="facets">'+years):'<div class="facets">'+years+'</div>'
  }
- if(q)list=list.filter(x=>[x.title,x.folder,byline(x),x.teacher].join(' ').toLowerCase().includes(q.toLowerCase().trim()))
+ if(q)list=list.filter(x=>[x.title,x.folder,byline(x),x.teacher,schoolInfo(x)].join(' ').toLowerCase().includes(q.toLowerCase().trim()))
  if(fmt&&fmt!=='全部格式')list=list.filter(x=>x.ext==='ZIP'?(fmt==='PPT'?x.folder.endsWith('/PPT')||x.folder.includes('PPT 课件/'):fmt==='数据'&&x.folder.endsWith('/数据')):({'数据':['CSV','XLSX','GEOJSON','ZIP'],'文档':['DOCX','DOC'],'PPT':['PPT','PPTX'],'图片':['JPG','JPEG','PNG','WEBP','GIF','BMP','TIF','TIFF','AVIF'],'链接':['网盘','官网']}[fmt]||[fmt]).includes(x.ext))
  if(cost&&cost!=='全部价格')list=list.filter(x=>!!x.price===(cost==='付费'))
  if(sort==='按名称')list.sort((a,b)=>a.title.localeCompare(b.title,'zh'))
@@ -274,7 +313,7 @@ const empty=(s,b='')=>`<div class="empty">${ic('mountain',42)}<p>${s}</p>${b}</d
 const stale=x=>x.ext==='网盘'&&Date.now()/1000-x.updated>2592000
 function row(x){
  const typ=x.ext,category=typ==='PDF'?'red':typ.startsWith('PPT')?'orange':typ.startsWith('DOC')?'blue':'green'
- const info=[x.cohort,x.folder.split('/').slice(-2).join(' / '),x.teacher?'授课教师 '+x.teacher:'',byline(x),typ,size(x.size)].filter(Boolean).join('　·　')
+ const info=[schoolInfo(x)||x.cohort,x.folder.split('/').slice(-2).join(' / '),x.teacher?'授课教师 '+x.teacher:'',byline(x),typ,size(x.size)].filter(Boolean).join('　·　')
  return `<article class="row">${btn('item',`<span class="fileicon ${category}">${ic(['网盘','官网'].includes(typ)?'link':'files',23)}</span><span class="meta"><b>${esc(x.title)}</b><small>${esc(info)}</small>${x.reason?'<em>已退回 · '+esc(x.reason)+'</em>':x.status!=='public'?'<em>'+(x.status==='private'?'仅开发者可见 · 待核对':'已下架')+'</em>':''}${stale(x)?'<em>请核对链接有效期</em>':''}${x.errors?'<em>有报错</em>':''}</span><span class="count">${ic('chat',16)}${x.comments}</span><strong class="price ${x.price?'paid':''}">${money(x.price)}</strong>`,x.id,'file')}${btn('mark',ic('mark'),x.id,'icon '+(x.marked?'marked':''),x.marked?'取消收藏':'收藏')}</article>`
 }
 function deletedOrder(o){
@@ -443,7 +482,7 @@ function write(x={},d={}){
  <label id="yrField">适用年级<select name="cohort"><option value="">不限年级</option>${opt(cohorts,targetYear)}</select></label>
  ${editing&&x.mine&&x.reason?`<div class="notice">退回原因　${esc(x.reason)}</div>`:''}
  ${editing&&(x.mine||(S.user.admin&&!x.owner))?payments(x):''}
- <fieldset class="destination"><h3>保存到</h3><div id="folderPicker"></div><small id="folderTrail"></small><p id="zipGuide" class="hint" hidden></p><input type="hidden" id="folderValue" name="folder"><label id="customWrap" hidden>自定义类别（选填）<input name="custom" maxlength="24" placeholder="例如　实验指导、真题解析"></label></fieldset>
+ <fieldset class="destination"><h3>保存到</h3><div id="folderPicker"></div><fieldset id="schoolForm" disabled hidden></fieldset><small id="folderTrail"></small><p id="zipGuide" class="hint" hidden></p><input type="hidden" id="folderValue" name="folder"><label id="customWrap" hidden>自定义类别（选填）<input name="custom" maxlength="24" placeholder="例如　实验指导、真题解析"></label></fieldset>
  ${editing?'':`<div class="radios"><label><input type="radio" name="mode" checked value="file">本地文件</label><label><input type="radio" name="mode" value="link">网盘链接</label></div>
  <label id="filebox" class="drop">PPT、Word、PDF、图片、CSV、XLSX、GeoJSON 或 ZIP · 限 100 MB<input type="file" name="file" required accept=".ppt,.pptx,.doc,.docx,.pdf,.png,.jpg,.jpeg,.gif,.bmp,.webp,.tif,.tiff,.avif,.csv,.xlsx,.geojson,.zip"></label>`}
  ${!editing||x.ext==='网盘'&&x.mine?`<fieldset id="linkbox" ${editing?'':'hidden disabled'}>${fld('网盘链接','link',d.link,1500,true,'https://','url')}${fld('提取码（选填）','code',d.code,120,false)}<small>请及时更新失效链接，每隔 30 天会在站内提醒核对。</small></fieldset>`:''}
@@ -451,7 +490,7 @@ function write(x={},d={}){
  ${area('资料说明（选填）','description',d.description)}${area('作者介绍（选填）','bio',d.bio,500)}
  ${editing?'':`${payments()}`}
  ${submit(editing?(x.reason&&x.mine?'修改并重新发布':'保存修改'):'发布资料',editing?'':'upload')}</form>`)
- folderPicker(f)
+ folderPicker(f,editing?x:schoolFilter)
 }
 function discuss(t,id,arr){
  return `<hr><h3>${t==='post'?'回复':'评论与报错'} · ${arr.length}</h3>${S.user.guest?'':`<form data-form="comment" data-id="${id}" data-target="${t}">
@@ -473,7 +512,7 @@ async function detail(i){
  dialog(x.title,`${x.reason?'<p class="notice">已退回 · '+esc(x.reason)+'</p>':''}<small>${esc(x.folder.replaceAll('/',' › '))}</small>
  <div class="flex between"><p>${esc(byline(x))} · ${day(x.created)} · ${money(x.price)}</p>${btn('mark',ic('mark')+(x.marked?'已收藏':'收藏'),i,'link '+(x.marked?'marked':''))}</div>
  ${d.grade&&x.folder.endsWith('/期末资料')?'<div class="grade"><b>上传者成绩参考</b><p>'+esc(d.grade)+'</p><small>成绩由上传者提供，仅供参考。</small></div>':''}
- ${x.cohort?'<p>适用年级　'+esc(x.cohort)+'</p>':''}${x.teacher?'<p>授课教师　'+esc(x.teacher)+'</p>':''}${d.description?'<p>'+esc(d.description)+'</p>':''}${d.bio?'<h3>作者介绍</h3><p>'+esc(d.bio)+'</p>':''}
+ ${schoolInfo(x)?'<p class="school-detail">'+esc(schoolInfo(x))+'</p>':x.cohort?'<p>适用年级　'+esc(x.cohort)+'</p>':''}${x.teacher?'<p>授课教师　'+esc(x.teacher)+'</p>':''}${d.description?'<p>'+esc(d.description)+'</p>':''}${d.bio?'<h3>作者介绍</h3><p>'+esc(d.bio)+'</p>':''}
  ${x.status==='private'?'<p class="notice">本地待核对。请检查内容与授权，确认不含作业和个人信息。</p>':''}
  ${x.ext==='网盘'?'<p class="hint">链接更新于 '+day(x.updated)+(stale(x)?'，请及时检查是否有效。':'。失效时请在下方报错。')+'</p>':''}
  <div class="access">${d.access&&['PDF','DOC','DOCX','JPG','JPEG','GIF','PNG','AVIF','WEBP','BMP','TIF','TIFF'].includes(x.ext)?btn('previewPDF',ic('eye',17)+(['PDF','DOC','DOCX'].includes(x.ext)?'站内预览 · 仅前两页':'预览图片 · 最多两页'),i,'light')+'<div id="pdfReader" hidden aria-live="polite"></div>':''}${action}</div>
@@ -561,6 +600,14 @@ document.addEventListener('click',async e=>{
  }
  case 'recoveryGuide':dialog('如何找回密码','<h3>有恢复码</h3><p>在登录页点击「忘记密码？」，选择「使用已保存的恢复码」，填写学号、恢复码和新密码。</p><hr><h3>没有恢复码</h3><p>在「忘记密码？」填写学号、申请理由和新密码。保存申请编号并联系开发者核验身份。申请 7 天内有效。</p><hr><small>登录后可在「账号设置」生成恢复码，请妥善保管。</small>');break
  case 'page':navigate(v);await load();window.scrollTo(0,0);break
+ case 'schoolPath':path=v;more=30;renderList();break
+ case 'schoolFilter':{
+  const key=b.dataset.field
+  if(key==='stage'&&v!==schoolFilter.stage)schoolFilter={}
+  schoolFilter[key]=v
+  more=30;renderList();break
+ }
+ case 'clearSchool':schoolFilter={};more=30;renderList();break
  case 'path':reset();path=v;if(path.startsWith('学科课程/')){group=path.split('/')[1];if(path.split('/').length>=3&&group!=='拓展与补充')subject=path.split('/')[2]};library();if(innerWidth<760)$('#results').scrollIntoView({block:'start'});break
  case 'tab':reset();tab=v;library();break
  case 'resetFilters':subject=year=kind=group=course=teacher=q=fmt=cost=sort='';more=30;$('#query').value='';renderList();break

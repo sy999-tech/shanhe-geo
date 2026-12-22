@@ -24,7 +24,7 @@ function sendBack(i){
  ${area('退回原因（仅作者与开发者可见）','reason','',600,true)}${submit('确认退回')}</form>`)
  $('#reasonChoice').onchange=e=>{$('[name=reason]').value=e.target.selectedIndex?e.target.value:''}
 }
-function folderPicker(f){
+function folderPicker(f,initial={}){
  const wrap=$('#folderPicker')
  if(!wrap)return
  const selected=(f||'').split('/')
@@ -43,14 +43,15 @@ function folderPicker(f){
   sel.innerHTML='<option value="">请选择</option>'+opt(choices,choice)
   sel.value=choice
   const parent=prefix
-  sel.onchange=()=>folderPicker(sel.value?(parent?parent+'/':'')+sel.value:parent)
+  sel.onchange=()=>folderPicker(sel.value?(parent?parent+'/':'')+sel.value:parent,initial)
   label.append(sel);wrap.append(label)
   if(!choice)break
   prefix+=(prefix?'/':'')+choice
  }
  const complete=!!prefix&&S.folders.includes(prefix)&&!children(prefix).length
  $('#folderValue').value=complete?prefix:''
- const isPlan=prefix.startsWith('教务资料/培养方案')
+ schoolForm(prefix,initial)
+ const isPlan=prefix.startsWith('教务资料/培养方案')||inSchool(prefix)
  $('#yrField').hidden=isPlan
  $('[name=cohort]').disabled=isPlan
  const zipGuide=$('#zipGuide')

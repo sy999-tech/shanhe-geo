@@ -50,6 +50,58 @@ def release():
         stat=(BASE/name).stat()
         version.update(f'{stat.st_size}-{stat.st_mtime_ns}'.encode())
     return version.hexdigest()[:20]
+SCHOOL_FOLDERS=('教学资源/教材与教参','教学资源/PPT 课件/教学 PPT')
+SCHOOL={
+    '初中':dict(schoolYear=['六年级','七年级','八年级','九年级'],
+               edition=['人教版','湘教版','中图版','商务星球版','粤教版','仁爱版','中图中华地图版','其他版本'],
+               volume=['上册','下册','全一册','复习与综合']),
+    '高中':dict(schoolYear=['高一','高二','高三'],
+               edition=['人教版','鲁教版','中图版','湘教版','中图中华地图版','其他版本'],
+               volume=['必修第一册','必修第二册','选择性必修1','选择性必修2','选择性必修3','复习与综合'])
+}
+SCHOOL_KEYS=('stage','schoolYear','edition','volume')
+
+def infer_school(title):
+    title=re.sub(r'\s+','',title).translate(str.maketrans('一二三','123'))
+    junior=re.search('[六七八九]年级',title)
+    senior=re.search('高[123]',title)
+    book=re.search('(选择性(?:必修)?|必修)第?([123])',title)
+    if junior or '初中' in title:
+        stage='初中'
+        year=junior[0] if junior else ''
+        volume='上册' if re.search('上册|上学期',title) else '下册' if re.search('下册|下学期',title) else ''
+    elif book or senior or '高中' in title:
+        stage='高中'
+        year='高'+'一二三'[int(senior[0][1])-1] if senior else ''
+        volume=''
+        if book:
+            if book[1].startswith('选择性'):volume='选择性必修'+book[2]
+            elif book[2] in '12':volume=SCHOOL[stage]['volume'][int(book[2])-1]
+    else:return ('','','','')
+    edition=next((e for e in SCHOOL[stage]['edition'] if e in title),'')
+    return stage,year,edition,volume
+
+def init_school():
+    columns={c[1] for c in sql('pragma table_info(items)')}
+    for k in SCHOOL_KEYS:
+        if k not in columns:sql(f"alter table items add column {k} text not null default ''")
+    if not one("select 1 from metadata where k='school-v1'"):
+        for x in rows("select id,title from items where folder in (?,?) and status!='deleted'",*SCHOOL_FOLDERS):
+            sql('update items set stage=?,schoolYear=?,edition=?,volume=? where id=?',*infer_school(x['title']),x['id'])
+        sql("insert into metadata values('school-v1','1')")
+
+def school_values(folder,title,old=None):
+    if folder not in SCHOOL_FOLDERS:return ('','','','')
+    if not any(k in request.form for k in SCHOOL_KEYS):
+        if old and old['folder'] in SCHOOL_FOLDERS:return tuple(old[k] for k in SCHOOL_KEYS)
+        return infer_school(title)
+    values=tuple(field(k,24,False) for k in SCHOOL_KEYS)
+    stage=values[0]
+    check(stage in SCHOOL or (not any(values) and old and not old['stage']),'请选择初中或高中',400)
+    for key,value in zip(SCHOOL_KEYS[1:],values[1:]):
+        check(not value or value in SCHOOL[stage][key],'请核对地理教材的学段、年级、版本和册次',400)
+    return values
+
 def init():
     db().executescript("""
     pragma journal_mode=wal;
@@ -123,6 +175,7 @@ def init():
         sql("insert into metadata values('catalog-1.2','1')")
         sql("update settings set notice=? where notice=''",'v1.2 · 课程目录更新，课件按课程打包。\n正在更新部分模块分类、教材售卖和实习岗位。\n忘记密码？用已保存的恢复码重置，或提交申请，由开发者核验身份。')
     prune_folders()
+    init_school()
     # Freeze the public credit separately from private account/contact fields.
     if not one("select 1 from metadata where k='library-credit'"):
         profile=one("select v from metadata where k='contact'")
@@ -283,7 +336,7 @@ def state():
     credit=one("select v from metadata where k='library-credit'")
     conf['credit']=credit[0] if credit else ''
     if not g.user: return jsonify(settings=conf,user=None,revision=rev)
-    items=rows("""select i.id,i.title,i.folder,i.cohort,i.teacher,i.ext,i.size,i.price,i.status,i.created,i.updated,i.owner,
+    items=rows("""select i.id,i.title,i.folder,i.stage,i.schoolYear,i.edition,i.volume,i.cohort,i.teacher,i.ext,i.size,i.price,i.status,i.created,i.updated,i.owner,
     coalesce(nullif(i.author,''),u.alias,'资料库') author,
     (i.source is not null or coalesce(u.admin,0)=1) libraryCredit,i.owner=? mine,m.item is not null marked,
     (select count(*) from comments where target='item' and tid=i.id) comments,
@@ -311,7 +364,7 @@ def state():
             if entry['author'] in ('资料库整理','资料库'):
                 entry['author']=conf['credit']
     notices=rows('select id,title,body,created,version from announcements order by id desc')
-    return jsonify(receipts=pay_options(),announcements=notices,muted=muted,unread=unread,claimable=claimable,bindKey=bindKey,revision=rev,user=dict(g.user),settings=conf,folders=[r[0] for r in sql('select path from folders order by rowid')],items=items,posts=posts,orders=orders)
+    return jsonify(school=SCHOOL,schoolFolders=SCHOOL_FOLDERS,receipts=pay_options(),announcements=notices,muted=muted,unread=unread,claimable=claimable,bindKey=bindKey,revision=rev,user=dict(g.user),settings=conf,folders=[r[0] for r in sql('select path from folders order by rowid')],items=items,posts=posts,orders=orders)
 def order_for(i):
     if g.guest:return None
     return one('select id,ref,status from orders where item=? and buyer=?',i,g.uid)
@@ -336,7 +389,7 @@ def can_delete_item(x):
 def comments(t,i):
     return rows('select c.id,kind,body,created,u.alias author,c.owner=? mine from comments c join users u on c.owner=u.id where target=? and tid=? order by c.id desc',g.uid,t,i)
 def etag(x):
-    return hashlib.sha256(json.dumps([x[k] for k in ('title','folder','teacher','cohort','grade','bio','description','link','code','status','price','qr','owner')]).encode()).hexdigest()
+    return hashlib.sha256(json.dumps([x[k] for k in ('title','folder','teacher','cohort','grade','bio','description','link','code','status','price','qr','owner',*SCHOOL_KEYS)]).encode()).hexdigest()
 @app.get('/api/item/<int:i>')
 def detail(i):
     x=item(i)
@@ -507,6 +560,7 @@ def folder():
         check(one('select count(*) from folders where substr(path,1,?)=?',len(parent)+1,parent+'/')[0]<40 or one('select 1 from folders where path=?',f),'当前课程自定义类别过多，请联系管理员',400)
     return f
 def cohort_value(dest,default=''):
+    if dest in SCHOOL_FOLDERS:return ''
     if dest.startswith('教务资料/培养方案/'):
         yr=dest.split('/')[2]
         return yr if yr.endswith('级') else ''
@@ -655,6 +709,7 @@ def upload():
     desc=field('description',1200,False)
     cents=price_cents()
     cohort=cohort_value(f)
+    school=school_values(f,title)
     teacher=field('teacher',70,False)
     grade=field('grade',50,False) if f.endswith('/期末资料') else ''
     file=request.files.get('file')
@@ -672,7 +727,7 @@ def upload():
         elif cents:q=receipt_key()
         sql('insert or ignore into folders values(?)',f)
         i=sql('insert into items(owner,title,folder,bio,description,price,ext,size,blob,link,code,qr) values(?,?,?,?,?,?,?,?,?,?,?,?)',g.uid,title,f,bio,desc,cents,ext,size,blob,link,code,q).lastrowid
-        sql('update items set cohort=?,teacher=?,grade=? where id=?',cohort,teacher,grade,i)
+        sql('update items set cohort=?,teacher=?,grade=?,stage=?,schoolYear=?,edition=?,volume=? where id=?',cohort,teacher,grade,*school,i)
         return done(id=i)
     except Exception:
         for k in [blob]:
@@ -688,7 +743,7 @@ def edit():
     t=field('title',250)
     if 'teacher' in request.form:sql('update items set teacher=? where id=?',field('teacher',70,False),x['id'])
     dest=folder()
-    sql('update items set cohort=? where id=?',cohort_value(dest,x['cohort']),x['id'])
+    sql('update items set cohort=?,stage=?,schoolYear=?,edition=?,volume=? where id=?',cohort_value(dest,x['cohort']),*school_values(dest,t,x),x['id'])
     check(not zip_only(dest) or x['ext'] in ('ZIP','网盘') or dest==x['folder'],'请先将课件或数据打包为 ZIP 后上传',400)
     if not dest.endswith('/期末资料'):sql("update items set grade='' where id=?",x['id'])
     elif 'grade' in request.form:sql('update items set grade=? where id=?',field('grade',50,False),x['id'])
@@ -791,7 +846,7 @@ def delete_item(i):
         check(request.form['original']==etag(x),'资料刚被修改，请重新打开详情核对后再删除。',409)
     # Preserve the unique source and row id to prevent re-import and id reuse.
     # Orders keep their references and amounts for reconciliation, never access.
-    sql("""update items set status='deleted',title='',folder='',teacher='',grade='',author='',bio='',description='',
+    sql("""update items set status='deleted',title='',folder='',stage='',schoolYear='',edition='',volume='',teacher='',grade='',author='',bio='',description='',
            ext='',size=0,price=0,blob=null,link=null,code=null,qr=null,updated=unixepoch()
            where id=?""",i)
     sql("delete from comments where target='item' and tid=?",i)

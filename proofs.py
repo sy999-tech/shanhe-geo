@@ -1,4 +1,5 @@
 """Local, provisional screenshot checks. No bank or wallet confirmation."""
+import messages
 import hashlib
 import io
 import os
@@ -186,13 +187,15 @@ def install(app, env):
         sql('update revisions set id=id+1')
         return done()
 
-    def available(oid, ref):
+    def available(oid, ref, follow):
         row = one("""select o.amount,o.created,i.qr,n.name,i.owner from orders o
           join items i on i.id=o.item join order_sellers s on s.oid=o.id and s.uid=i.owner
           join receipts r on i.qr='saved:'||r.id and i.owner=r.uid
           left join receipt_names n on n.receipt=r.id
-          where o.id=? and o.buyer=? and o.ref=? and o.status='open'
-          and i.status='public' and o.amount=i.price and i.price>0""",oid,g.uid,ref)
+          left join followups f on f.oid=o.id and f.state='due' and f.receipt=i.qr
+          where o.id=? and o.buyer=? and o.ref=? and
+          ((?='' and o.status='open') or (f.id=? and o.status in ('paid','confirmed')))
+          and i.status='public' and o.amount=i.price and i.price>0""",oid,g.uid,ref,follow,follow)
         check(row and not env['seller_paused'](row),'订单或收款信息已变化，请刷新核对，勿重复付款',409)
         return dict(row)
 
@@ -200,7 +203,8 @@ def install(app, env):
     def submit_proof():
         check(request.content_length and request.content_length<=MAX_BYTES+65536,'截图不能超过 5 MB',400)
         oid, ref = number(), field('ref',10)
-        order = available(oid,ref)
+        follow=field('follow',15,False)
+        order = available(oid,ref,follow)
         check(shutil.disk_usage(folder).free>64*1024**2,'截图存储空间不足，请改用人工核实',503)
         check(ocr_slot.acquire(False),'正在识别其他账单，请稍后再提交，无需重新付款',429)
         try:
@@ -221,7 +225,7 @@ def install(app, env):
             if not text.strip():
                 reason = '未能读取截图，请上传者核对微信账单'
             sql('begin immediate')
-            check(available(oid,ref)==order,'收款设置已更新，请刷新核对，勿重复付款',409)
+            check(available(oid,ref,follow)==order,'收款设置已更新，请刷新核对，勿重复付款',409)
             keys = [digest]
             if serial:
                 keys.append('tx:'+hashlib.sha256(serial.encode()).hexdigest())
@@ -235,6 +239,13 @@ def install(app, env):
             dest = folder/filename
             try:
                 image.save(dest,'JPEG',quality=85,optimize=True)
+                if follow:
+                    check(sql("""update followups set state='submitted',cents=?,payee=?,paid_at=?,
+                      suffix=?,reason=?,submitted=?,image_key=? where oid=? and id=? and state='due'""",
+                      amount,name,stamp,serial[-6:] if serial else None,reason,now,filename,oid,follow).rowcount)
+                    messages.notify(sql,g.uid,order['owner'],'已补交付款凭证，请在微信账单核实。',oid)
+                    sql('update revisions set id=id+1')
+                    return done(mode='review',reason=reason)
                 sql('insert or replace into payment_proofs values(?,?,?,?,?,?,?,?,?)',
                     oid,mode,amount,name,stamp,serial[-6:] if serial else None,reason,now,filename)
                 sql('update orders set status=? where id=?','paid' if reason else 'confirmed',oid)
@@ -259,7 +270,19 @@ def install(app, env):
     @app.get('/api/proof/<int:oid>')
     def proof_info(oid):
         result, image = record(oid)
-        return jsonify(**result,hasImage=bool(image))
+        extras=rows("""select id,cents,payee,paid_at,suffix,reason,submitted,image_key from followups
+            where oid=? and submitted is not null order by id desc""",oid)
+        for extra in extras:
+            key=extra.pop('image_key')
+            extra['hasImage']=extra['submitted']+TTL>time.time() and (folder/key).is_file()
+        return jsonify(**result,hasImage=bool(image),extras=extras)
+
+    @app.get('/api/proof/<int:oid>/extra/<int:fid>')
+    def extra_image(oid,fid):
+        record(oid)
+        row=one("select image_key from followups where oid=? and id=? and submitted>unixepoch()-?",oid,fid,TTL)
+        check(row and (folder/row[0]).is_file(),code=404)
+        return send_file(folder/row[0],mimetype='image/jpeg',conditional=False,etag=False)
 
     @app.get('/api/proof/<int:oid>/image')
     def proof_image(oid):
@@ -269,7 +292,9 @@ def install(app, env):
 
     @app.post('/api/verify-proof')
     def verify_proof():
+        sql("begin immediate")
         check(sql("""update payment_proofs set mode='verified' where oid=? and mode='auto'
             and oid in (select oid from order_sellers where uid=?)""",number(),g.uid).rowcount)
         sql('update revisions set id=id+1')
+        messages.finish(sql,one,number())
         return done()

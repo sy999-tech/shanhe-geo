@@ -63,7 +63,7 @@ async function load(){
  let next
  try{next=await api('state')}finally{loading--}
  if(req!==epoch)return
- S=next;document.title=S.settings.brand+' · 地理资料库';document.body.dataset.theme=S.settings.theme
+ S=next;resetInbox(S.user?.id||0);document.title=S.settings.brand+' · 地理资料库';document.body.dataset.theme=S.settings.theme
  if(!S.user){modal.close();page='资料库';reset();auth();showRecoveryLink();return}
  shell();showRecoveryLink();checkPaymentAlerts()
 }
@@ -127,7 +127,7 @@ function goToReceipts(){
  if(!S?.user||S.user.guest)return
  if(modal.open||dirty()){toast('请先完成当前操作，再进入我的空间核实收款。');return}
  navigate('我的空间');tab='收款核实'
- load().catch(err=>toast(err.message))
+ load().then(()=>sellerReminder()).catch(err=>toast(err.message))
 }
 let checkingAlerts=false
 async function checkPaymentAlerts(){
@@ -201,7 +201,7 @@ function auth(){
  <div class="fieldnote">${btn('note',ic('compass',25)+'<span>地貌手记</span><i></i>'+notes[scene][0]+ic('more',16))}</div></main>`
 }
 const it=i=>S.items.find(x=>x.id==i)
-const pendingReceipts=()=>S.orders.filter(o=>o.seller&&!o.deleted&&o.status==='paid').length
+const pendingReceipts=()=>S.orders.filter(o=>o.seller&&!o.deleted&&(o.followState==='submitted'||o.status==='paid'&&!o.followState)).length
 const pending=()=>S.items.filter(x=>x.mine&&x.reason).length+(S.unread||0)+pendingReceipts()
 function signature(){
  return S.settings.credit?'<small class="signature">2023级地理科学'+esc(S.settings.credit)+'</small>':''
@@ -263,10 +263,12 @@ function shell(){
  const admin=S.user.admin
  const names=['资料库','公告栏','互助社区',...(S.user.guest?[]:['我的空间']),...(admin?['开发者']:[])]
  root.innerHTML=`<header><div class="wrap top">${logo()}<nav>${names.map(n=>btn('page',n+(n==='我的空间'&&pending()?' · '+pending():''),n,n===page?'active':'')).join('')}</nav>
- <div class="actions">${S.user.guest?'':btn('upload',ic('upload',17)+'上传资料','','primary')}${S.user.guest?btn('logout','退出游客','','link'):btn('account',esc([...S.user.alias][0]),'','avatar','账号与退出')}</div></div></header>
+ <div class="actions">${S.user.guest?'':btn('inbox',ic('chat',18)+'信息'+badge(S.mail.unread),'','mail-entry')}${S.user.guest?'':btn('upload',ic('upload',17)+'上传资料','','primary')}${S.user.guest?btn('logout','退出游客','','link'):btn('account',esc([...S.user.alias][0]),'','avatar','账号与退出')}</div></div></header>${dueBanner()}
  <main class="wrap main">${page==='资料库'&&S.settings.notice?`<section class="bulletin">${boardLink()}<p>${esc(S.settings.notice.split('\n')[0])}</p><a class="link" href="#feedback" data-act="feedback">问题反馈 ${ic('arrow',15)}</a></section>`:''}<div id="view"></div></main>
  <footer class="wrap">${ic('mountain')}${esc(S.settings.brand)} · ${esc(S.settings.subtitle)}${btn('contact','开发者信息','','link')}${btn('support','客服与反馈','','link')}${btn('donate','打赏开发者','','link')}${btn('about','资料使用说明','','link')}</footer>`
  if(page==='资料库'||page==='我的空间')library()
+ else if(page==='信息')inboxLayout()
+ else if(page==='补缴')repayment()
  else if(page==='公告栏')board()
  else if(page==='互助社区')community()
  else developer()
@@ -298,10 +300,10 @@ function homeTip(){
 function library(){
  const home=page==='资料库'
  if(!home&&!tab)tab=S.items.some(x=>x.reason&&x.mine)?'我的上传':'我的收藏'
- const mine=['我的收藏','我的上传','我的订单','收款核实','我的需求']
+ const mine=['我的收藏','我的上传','我的订单','收款核实','我的需求','信息']
  $('#view').innerHTML=band(home?'地理资料库':S.user.alias,home?S.settings.subtitle:`${S.user.admin?'开发者':'成员'} · ${S.items.filter(x=>x.mine).length} 份上传，${S.items.filter(x=>x.marked).length} 份收藏`,home?search()+homeTip():btn('account',ic('user')+'账号设置','','light'))+
  `<div class="layout"><aside><h3>${home?'资料目录':'我的空间'}</h3>
- ${home?[['','全部资料','grid'],...roots.map((s,i)=>[s,s,['book','map','files'][i]])].map(([v,n,icon])=>btn('path',ic(icon)+n+'<small>'+S.items.filter(x=>under(x.folder,v)&&x.status!=='hidden').length+'</small>',v,(!v&&!path||v&&under(path,v))?'active':'')).join(''):mine.map((n,i)=>btn('tab',ic(['mark','upload','files','shield','chat'][i])+n+(i===3&&pendingReceipts()?' ('+pendingReceipts()+')':''),n,n===tab?'active':'')).join('')}
+ ${home?[['','全部资料','grid'],...roots.map((s,i)=>[s,s,['book','map','files'][i]])].map(([v,n,icon])=>btn('path',ic(icon)+n+'<small>'+S.items.filter(x=>under(x.folder,v)&&x.status!=='hidden').length+'</small>',v,(!v&&!path||v&&under(path,v))?'active':'')).join(''):mine.map((n,i)=>btn('tab',ic(['mark','upload','files','shield','chat','chat'][i])+n+(i===5?badge(S.mail.unread):'')+(i===3&&pendingReceipts()?' ('+pendingReceipts()+')':''),n,i===5?'mail-entry':n===tab?'active':'')).join('')}
  ${home?`<div class="sidebottom">${btn('plan',ic('compass')+'培养方案'+ic('more',14))}${btn('about',ic('shield')+'分享须知'+ic('more',14))}</div>`:''}</aside>
  <section class="results" id="results"></section></div>`
  renderList()
@@ -424,7 +426,7 @@ function community(){
 }
 function filterPosts(){$('#posts').innerHTML=postList(S.posts.filter(p=>(p.title+p.author+p.body).toLowerCase().includes(q.toLowerCase().trim())))}
 function postList(a){
- return a.map(p=>`<article class="entry">${btn('post',esc(p.title),p.id,'title')}<p>${esc(p.body.slice(0,180))}</p><small>${p.solved?'已解决':'寻找中'} · ${esc(p.author)} · ${day(p.created)} · ${p.comments} 条回复</small></article>`).join('')||empty(q?'没有找到相关需求。':'还没有需求，在这里说说你要找的资料。',btn('postNew','发布需求','','link'))
+ return a.map(p=>`<article class="entry">${btn('post',esc(p.title),p.id,'title')}<p>${esc(p.body.slice(0,180))}</p><small>${p.solved?'已解决':'寻找中'} · ${memberLink(p.owner,p.author)} · ${day(p.created)} · ${p.comments} 条回复</small></article>`).join('')||empty(q?'没有找到相关需求。':'还没有需求，在这里说说你要找的资料。',btn('postNew','发布需求','','link'))
 }
 function developer(){
  if(!S.user.admin)return
@@ -660,7 +662,7 @@ function discuss(t,id,arr){
  return `<hr><h3>${t==='post'?'回复':'评论与报错'} · ${arr.length}</h3>${S.user.guest?'':`<form data-form="comment" data-id="${id}" data-target="${t}">
  <textarea name="body" aria-label="留言" required maxlength="1200" rows="3" placeholder="${t==='post'?'分享线索或回复需求':'留下使用反馈，或说明需要更正的位置'}"></textarea>
  <div class="flex between">${t==='post'?'':`<select name="kind" aria-label="留言类型">${opt(['评论','报错','链接失效'])}</select>`}${submit('发送')}</div></form>`}
- ${arr.map(c=>`<div class="comment"><small>${esc(c.author)} · ${day(c.created)} · ${esc(c.kind)}</small>${c.mine||S.user.admin?btn('delete','删除',t+'|'+id+'|'+c.id,'link'):''}<p>${esc(c.body)}</p></div>`).join('')}`
+ ${arr.map(c=>`<div class="comment"><small>${memberLink(c.owner,c.author)} · ${day(c.created)} · ${esc(c.kind)}</small>${c.mine||S.user.admin?btn('delete','删除',t+'|'+id+'|'+c.id,'link'):''}<p>${esc(c.body)}</p></div>`).join('')}`
 }
 async function detail(i){
  const x=it(i)
@@ -675,7 +677,7 @@ async function detail(i){
  else if(o.status==='paid')action=`<p>订单 ${o.ref} 正等待上传者核实，请勿重复付款。</p>`+btn('paymentRecord','查看付款记录',o.id,'light')+btn('item','刷新状态',i,'link')
  else action=proofCheckout(x,o,d.proofEnabled)
  dialog(x.displayTitle,`${x.reason?'<p class="notice">已退回 · '+esc(x.reason)+'</p>':''}<small>${esc(x.folder.replaceAll('/',' › '))}</small>
- <div class="flex between"><p>${esc(byline(x))} · 发布于 ${day(x.created)} · ${money(x.price)}</p>${btn('mark',ic('mark')+(x.marked?'已收藏':'收藏'),i,'link '+(x.marked?'marked':''))}</div>
+ <div class="flex between"><p>${memberLink(x.owner,byline(x))} · 发布于 ${day(x.created)} · ${money(x.price)}</p>${btn('mark',ic('mark')+(x.marked?'已收藏':'收藏'),i,'link '+(x.marked?'marked':''))}</div>
  ${d.grade&&x.folder.endsWith('/期末资料')?'<div class="grade"><b>上传者成绩参考</b><p>'+esc(d.grade)+'</p><small>成绩由上传者提供，仅供参考。</small></div>':''}
  ${x.audience?'<p>适用学段　'+esc(x.audience)+'</p>':''}
  ${schoolInfo(x)?'<p class="school-detail">'+esc(schoolInfo(x))+'</p>':x.cohort?'<p>适用年级　'+esc(x.cohort)+'</p>':''}${x.teacher?'<p>授课教师　'+esc(x.teacher)+'</p>':''}${d.description?'<p>'+esc(d.description)+'</p>':''}${d.bio?'<h3>作者介绍</h3><p>'+esc(d.bio)+'</p>':''}
@@ -689,7 +691,7 @@ async function detail(i){
 async function post(i){
  const p=S.posts.find(p=>p.id==i)
  const d=await api('post/'+i)
- dialog(p.title,`<small>${esc(p.author)} · ${day(p.created)} · ${p.solved?'已解决':'寻找中'}</small><p>${esc(p.body)}</p>
+ dialog(p.title,`<small>${memberLink(p.owner,p.author)} · ${day(p.created)} · ${p.solved?'已解决':'寻找中'}</small><p>${esc(p.body)}</p>
  ${p.mine||S.user.admin?'<div class="flex">'+btn('solve',p.solved?'重新开放':'标为已解决',i,'link')+btn('delete','删除需求','post|'+i,'link')+'</div>':''}
  ${discuss('post',i,d.comments)}`)
  modal.dataset.target='post';modal.dataset.id=i
@@ -727,12 +729,16 @@ document.addEventListener('submit',async e=>{
  if(['upload','visibility','edit'].includes(a)&&data.get('charge')==='free')data.set('price','0')
  const b=form.querySelector('[type=submit]');b.disabled=true
  try{
+ if(a==='message'){await sendLetter(form,data);return}
+ if(a==='find-member'){await searchMember(data);return}
  if(a==='proof')b.textContent='正在识别账单…'
  const res=await api(a,data)
  if(a==='register'||a==='login'){reg=false;reset();page='资料库'}
  if(a==='upload'){navigate('我的空间');tab='我的上传'}
  if(a==='post')q=''
  await load()
+ if(a==='request-payment'){modal.close();toast('已发送订单私信和补缴提醒');return}
+ if(a==='proof'&&data.has('follow')){toast('凭证已补交，请等待核实');return}
  if(a==='proof'){await detail(form.dataset.item);toast(res.mode==='auto'?'凭证通过，资料已解锁':'已提交人工核实，请勿重复付款');return}
  if(a==='proof-settings'){await proofSettings();toast(data.get('payee').trim()?'已启用截图审核':'已切换为人工核实');return}
  if(a==='tickets'||a==='reply')await helpdesk()
@@ -745,7 +751,7 @@ document.addEventListener('submit',async e=>{
  if(a==='register'||a==='login'){await bindOnline();rightsReminder();if(modal.open)return}
  if(a==='bulk-pricing'){toast('已更新 '+res.changed+' 份资料，另有 '+(res.total-res.changed)+' 份设置未变');return}
  toast(({login:'已登录',register:'注册成功',password:'密码已修改',upload:'资料已发布',visibility:'资料已发布',post:'需求已发布',folder:'目录已建立',course:'课程已添加，目录已同步',announcement:'公告已保存',comment:'已发送'})[a]||'已保存')
- }catch(err){toast(err.message)}finally{b.disabled=false;if(a==='proof')b.textContent='提交付款截图'}
+ }catch(err){toast(err.message)}finally{b.disabled=false;if(a==='proof')b.textContent=data.has('follow')?'提交补缴凭证':'提交付款截图'}
 })
 document.addEventListener('click',async e=>{
  const b=e.target.closest('[data-act]')
@@ -779,7 +785,18 @@ document.addEventListener('click',async e=>{
  }
  case 'clearSchool':schoolFilter={};more=30;renderList();break
  case 'path':reset();path=v;if(path.startsWith('学科课程/')){group=path.split('/')[1];if(path.split('/').length>=3&&group!=='拓展与补充')subject=path.split('/')[2]};library();if(innerWidth<760)$('#results').scrollIntoView({block:'start'});break
- case 'tab':reset();tab=v;library();break
+ case 'tab':if(v==='信息'){openInbox();break}reset();tab=v;library();if(v==='收款核实')sellerReminder();break
+ case 'profile':await profile(v);break
+ case 'inbox':openInbox();break
+ case 'newChat':newChat();break
+ case 'chat':openInbox(v);break
+ case 'older':await olderLetters(v);break
+ case 'checkBills':sellerReminder(true);break
+ case 'repay':openRepay(v);break
+ case 'myOrders':modal.close();navigate('我的空间');tab='我的订单';shell();break
+ case 'dismissDue':dismissed=dueOrders().map(o=>o.followId).join(',');b.closest('.payment-alert').remove();break
+ case 'askPayment':askPayment(v);break
+ case 'withdraw-payment':if(confirm('撤回这笔补缴提醒？买家将收到撤回通知。')){await api(a,{id:v});modal.close();await load();toast('补缴提醒已撤回')}break
  case 'resetFilters':materialFilter=subject=year=kind=group=course=teacher=q=fmt=cost=sort='';more=30;$('#query').value='';renderList();break
  case 'clear':q='';$('#query').value='';$('#query').focus();page==='互助社区'?filterPosts():renderList();break
  case 'more':more+=30;renderList();break
@@ -900,22 +917,26 @@ async function synchronize(){
   const meta=await response.json()
   if(busy()||epoch!==before)return
   if(meta.release!==document.documentElement.dataset.release){
-   if(modal.open||dirty()||ownerTicket){pendingUpdate=true;statusLine('新版本已就绪，完成填写并关闭窗口后将自动更新。');return}
+   if(modal.open||dirty()||ownerTicket||$('#composer textarea')?.value||$('#view [name=proof]')?.files.length){pendingUpdate=true;statusLine('新版本已就绪，完成填写并关闭窗口后将自动更新。');return}
    location.reload();return
   }
   const sameUser=meta.account===(S.user?.id||0)
+  if(sameUser&&meta.account&&(meta.mail.latest!==S.mail.latest||meta.mail.unread!==S.mail.unread)){
+   updateUnread(meta.mail)
+   if(page==='信息')await refreshInbox()
+  }
   if(sameUser&&meta.revision===S.revision&&!pendingUpdate){statusLine('');return}
   if(!sameUser){
    modal.close();reg=false;page='资料库';reset();pendingUpdate=false
    await load();rightsReminder();statusLine('');return
   }
-  if((modal.open&&!modal.dataset.target)||(page==='开发者'&&dirty())){
+  if((modal.open&&!modal.dataset.target)||(page==='开发者'&&dirty())||$('#view [name=proof]')?.files.length){
     pendingUpdate=true;statusLine('资料已有更新，完成当前操作后自动同步。');return
   }
   const data=await api('state')
   if(busy()||before!==epoch)return
   if((data.user?.id||0)!==meta.account)return
-  if((modal.open&&!modal.dataset.target)||(page==='开发者'&&dirty()))return
+  if((modal.open&&!modal.dataset.target)||(page==='开发者'&&dirty())||$('#view [name=proof]')?.files.length)return
   const {target,id}=modal.dataset
   const focus=document.activeElement
   const searchActive=focus?.id==='query'
@@ -926,7 +947,11 @@ async function synchronize(){
   document.body.dataset.theme=S.settings.theme
   if(S.user){
    if(page==='开发者'&&!S.user.admin)page='资料库'
-   shell()
+   if(page==='信息'){
+    $('.payment-alert')?.remove()
+    $('header').insertAdjacentHTML('afterend',dueBanner())
+    await refreshInbox()
+   }else shell()
    if(searchActive&&$('#query')){$('#query').focus({preventScroll:true});$('#query').setSelectionRange(start,end)}
    window.scrollTo(0,y)
   }else{
@@ -960,7 +985,10 @@ setInterval(synchronize,3000)
 window.addEventListener('online',synchronize)
 window.addEventListener('pageshow',synchronize)
 document.addEventListener('visibilitychange',synchronize)
-modal.addEventListener('close',()=>{if(pendingUpdate)setTimeout(synchronize,100)})
+modal.addEventListener('close',()=>{
+ if(pendingUpdate)setTimeout(synchronize,100)
+ if(page==='信息'&&S?.mail?.unread&&!modal.open)refreshInbox().catch(()=>{})
+})
 
 
 async function backupInfo(manual=false){

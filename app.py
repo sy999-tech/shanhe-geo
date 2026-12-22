@@ -1,5 +1,5 @@
 """山河集 · local-first geography library."""
-import members, continuity, proofs
+import members, continuity, proofs, messages
 import os, sys, hashlib, sqlite3, json, re, time, secrets, shutil, zipfile, warnings
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -47,7 +47,7 @@ def revision():
 BACKEND=hashlib.sha256(Path(__file__).read_bytes()+(BASE/'members.py').read_bytes()).hexdigest()
 def release():
     version=hashlib.sha256(BACKEND.encode())
-    for name in ('proofs.py','static/checkout.js','preview_pdf.py','index.html','static/site.css','static/site.js','static/members.js','static/pay-reminder.js','static/support.js','static/recovery-ui.js','static/mark.svg','static/atlas.png'):
+    for name in ('messages.py','static/messages.js','proofs.py','static/checkout.js','preview_pdf.py','index.html','static/site.css','static/site.js','static/members.js','static/pay-reminder.js','static/support.js','static/recovery-ui.js','static/mark.svg','static/atlas.png'):
         stat=(BASE/name).stat()
         version.update(f'{stat.st_size}-{stat.st_mtime_ns}'.encode())
     return version.hexdigest()[:20]
@@ -263,6 +263,7 @@ def init():
         rid=one('select id from receipts where uid=? and digest=?',x['owner'],digest)[0]
         sql('update items set qr=? where id=?', 'saved:'+str(rid), x['id'])
     proofs.init(db())
+    messages.init(db())
     db().commit()
 def prune_folders():
     sql("""delete from folders where (path in ('教学资源/教学设计','教学资源/PPT 课件') or path like '学科课程/拓展与补充/日语/%')
@@ -342,7 +343,7 @@ def home():
     return (BASE/'index.html').read_text().replace('__RELEASE__',version)
 @app.get('/api/sync')
 def sync():
-    return jsonify(revision=revision(),release=release(),account=g.uid if g.user and not g.guest else 0)
+    return jsonify(mail=messages.summary(one),revision=revision(),release=release(),account=g.uid if g.user and not g.guest else 0)
 
 
 @app.get('/api/continuity')
@@ -360,7 +361,8 @@ def continuity_status():
 def payment_alerts():
     # Report only the signed-in seller's pending order ids.
     result=sql("""select o.id from orders o join items i on i.id=o.item
-        where i.owner=? and i.status!='deleted' and o.status='paid' order by o.id""",g.uid)
+        left join followups f on f.oid=o.id and f.state in ('due','submitted')
+        where i.owner=? and i.status!='deleted' and (f.state='submitted' or (o.status='paid' and f.id is null)) order by o.id""",g.uid)
     return jsonify(uid=g.uid,pending=[r[0] for r in result])
 
 @app.post('/api/guest')
@@ -435,9 +437,14 @@ def state():
     where i.status!='deleted' and (i.status='public' or ? or i.owner=? or exists(select 1 from orders where item=i.id and buyer=? and status in ('paid','confirmed')))
     order by i.created desc,i.id desc""",g.uid,g.uid,g.admin,g.uid,g.uid)
     posts=rows("""select p.*,u.alias author,p.owner=? mine,(select count(*) from comments where target='post' and tid=p.id) comments from posts p join users u on u.id=p.owner order by p.id desc""",g.uid)
-    orders=rows("""select o.*,i.title,i.status='deleted' deleted,u.alias buyerName,s.uid=? seller,p.mode proofMode
+    orders=rows("""select o.*,i.title,i.status='deleted' deleted,u.alias buyerName,s.uid=? seller,p.mode proofMode,
+        s.uid sellerId,v.alias sellerName,f.id followId,f.state followState,f.note followNote,
+        (i.status='public' and i.price=o.amount and i.qr=cr.receipt and i.owner=s.uid and m.suspended=0) payable
         from orders o join items i on i.id=o.item join users u on u.id=o.buyer
         join order_sellers s on s.oid=o.id left join payment_proofs p on p.oid=o.id
+        left join checkout_receipts cr on cr.oid=o.id
+        left join users v on v.id=s.uid left join member_info m on m.uid=s.uid
+        left join followups f on f.oid=o.id and f.state in ('due','submitted')
         where (o.buyer=? and (i.status in ('public','deleted') or o.status!='open'))
            or (s.uid=? and o.status!='open') order by o.id desc""",g.uid,g.uid,g.uid)
     for x in items:
@@ -459,7 +466,7 @@ def state():
     for order in orders:
         if order['item'] in titles:order['title']=titles[order['item']]
     notices=rows('select id,title,body,created,version from announcements order by id desc')
-    return jsonify(audiences=AUDIENCES,yearLimit=year_limit(),school=SCHOOL,schoolFolders=SCHOOL_FOLDERS,receipts=pay_options(),announcements=notices,muted=muted,unread=unread,claimable=claimable,bindKey=bindKey,revision=rev,user=dict(g.user),settings=conf,folders=[r[0] for r in sql('select path from folders order by rowid')],items=items,posts=posts,orders=orders)
+    return jsonify(mail=messages.summary(one),audiences=AUDIENCES,yearLimit=year_limit(),school=SCHOOL,schoolFolders=SCHOOL_FOLDERS,receipts=pay_options(),announcements=notices,muted=muted,unread=unread,claimable=claimable,bindKey=bindKey,revision=rev,user=dict(g.user),settings=conf,folders=[r[0] for r in sql('select path from folders order by rowid')],items=items,posts=posts,orders=orders)
 def order_for(i):
     if g.guest:return None
     return one('select id,ref,status from orders where item=? and buyer=?',i,g.uid)
@@ -482,7 +489,7 @@ def can_delete_item(x):
     # developer previously became their payee by approving a local file.
     return bool(g.admin or (x['owner']==g.uid and x['source'] is None))
 def comments(t,i):
-    return rows('select c.id,kind,body,created,u.alias author,c.owner=? mine from comments c join users u on c.owner=u.id where target=? and tid=? order by c.id desc',g.uid,t,i)
+    return rows('select c.id,c.owner,kind,body,created,u.alias author,c.owner=? mine from comments c join users u on c.owner=u.id where target=? and tid=? order by c.id desc',g.uid,t,i)
 def etag(x):
     return hashlib.sha256(json.dumps([x[k] for k in ('title','folder','teacher','cohort','materialYear','audience','grade','bio','description','link','code','status','price','qr','owner',*SCHOOL_KEYS)]).encode()).hexdigest()
 @app.get('/api/item/<int:i>')
@@ -746,6 +753,7 @@ def edit_pricing(x):
 def apply_price(x,amount,key):
     if amount==x['price'] and (key==x['qr'] or not amount):return False
     check(not one("select 1 from orders where item=? and status='paid'",x['id']),'还有待核实的付款，请先处理后再改价或更换收款码。',409)
+    check(not one("select 1 from followups f join orders o on o.id=f.oid where o.item=? and f.state in ('due','submitted')",x['id']),'请先处理该资料的补缴提醒',409)
     sql("delete from orders where item=? and status='open'",x['id'])
     sql('update items set price=?,qr=?,owner=? where id=?',amount,key,g.uid,x['id'])
     release_receipt(x['qr'])
@@ -916,6 +924,10 @@ def confirm():
     sql("begin immediate")
     s='confirmed' if request.path.endswith('confirm') else 'open'
     check(sql("update orders set status=? where id=? and status='paid' and item in (select id from items where owner=? and status!='deleted')",s,number(),g.uid).rowcount)
+    if s=='confirmed':
+        messages.finish(sql,one,number())
+    else:
+        check(not one("select 1 from followups where oid=? and state in ('due','submitted')",number()),'请先处理补缴提醒',409)
     sql("update payment_proofs set mode=? where oid=? and mode='review'",'verified' if s=='confirmed' else 'rejected',number())
     return done()
 @app.post('/api/post')
@@ -949,6 +961,8 @@ def delete_item(i):
     check(request.form.get('confirm')=='yes','请先确认删除资料',400)
     if request.form.get('original'):
         check(request.form['original']==etag(x),'资料刚被修改，请重新打开详情核对后再删除。',409)
+    for follow in rows("select f.oid from followups f join orders o on o.id=f.oid where o.item=? and f.state in ('due','submitted')",i):
+        messages.finish(sql,one,follow['oid'],'cancelled')
     # Preserve the unique source and row id to prevent re-import and id reuse.
     # Orders keep their references and amounts for reconciliation, never access.
     sql("""update items set status='deleted',title='',materialYear=null,audience='',folder='',stage='',schoolYear='',edition='',volume='',teacher='',grade='',author='',bio='',description='',
@@ -1065,6 +1079,7 @@ def save_contact():
     sql('update revisions set id=id+1')
     return done()
 proofs.install(app,globals())
+messages.install(app,globals())
 members.install(app,db,sql,one,rows,check,done,field,number)
 from support import install
 install(app,globals())

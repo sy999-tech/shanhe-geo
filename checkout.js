@@ -25,6 +25,8 @@ async function proofSettings(){
 }
 
 function orderState(o){
+ if(o.followState==='due')return '等待付款人核对'
+ if(o.followState==='submitted')return '已补交凭证 · 待核实'
  if(o.status==='confirmed')return o.proofMode==='auto'?'凭证通过 · 待对账':'已核实到账'
  if(o.status==='paid')return '待人工核实'
  return o.proofMode==='rejected'?'未查到款项 · 请核对':'待付款或待重新核对'
@@ -40,20 +42,22 @@ function saleSummary(list){
  </div><p class="hint">成交含截图已通过的订单，其中 ${closed.length-verified.length} 单尚未对账。另有 ${list.filter(o=>o.status==='paid').length} 单待人工核实。请以微信账单为准。</p>`
 }
 function reviewActions(o){
- if(!o.seller)return ''
- if(o.proofMode==='auto')return btn('verify-proof','我已核实到账',o.id,'primary')
- if(o.status==='paid'&&!o.deleted)return btn('confirm','确认到账',o.id,'primary')+btn('reject','未查到',o.id,'link')
- return ''
+ if(!o.seller)return o.followState==='due'?btn('repay','去补缴',o.id,'primary'):''
+ const confirm=o.proofMode==='auto'?btn('verify-proof','我已核实到账',o.id,'primary'):o.status==='paid'&&!o.deleted?btn('confirm','确认到账',o.id,'primary'):''
+ if(!confirm)return ''
+ if(o.followState)return confirm+btn('withdraw-payment','撤回提醒',o.id,'link')
+ return confirm+(o.payable?btn('askPayment','未到账，联系补缴',o.id,'link'):'')+(o.status==='paid'?btn('reject','退回核对',o.id,'link'):'')
 }
 function orders(){
  const seller=tab==='收款核实'
- const list=S.orders.filter(o=>!!o.seller===seller).sort((a,b)=>b.created-a.created)
- return `<div class="flex between"><h2>${tab}</h2>${seller?btn('proofSettings','截图审核设置','','light'):''}${btn('refresh','刷新状态','','link')}</div>
+ const priority=o=>seller?Number(o.followState==='submitted')*2+Number(o.status==='paid'&&!o.followState):Number(o.followState==='due')
+ const list=S.orders.filter(o=>!!o.seller===seller).sort((a,b)=>priority(b)-priority(a)||b.created-a.created)
+ return `<div class="flex between"><h2>${tab}</h2>${seller?btn('checkBills','核对提醒','','link')+btn('proofSettings','截图审核设置','','light'):''}${btn('refresh','刷新状态','','link')}</div>
  ${seller?saleSummary(list):'<p class="hint">付款后可在资料详情页提交截图。等待核实时请勿重复付款。</p>'}`+
  list.map(o=>`<article class="entry">
  ${o.deleted?'<strong>资料已删除 · 仅供对账</strong>':btn('item',esc(o.title),o.item,'title')}
- <p>${money(o.amount)} · ${esc(o.ref)} · ${day(o.created)} · 买家 ${esc(o.buyerName)}</p>
- <div class="flex"><b>${orderState(o)}</b>${btn('paymentRecord','付款记录',o.id,'light')}${o.status==='paid'?reviewActions(o):''}</div></article>`).join('')+(list.length?'':empty('暂无订单'))
+ <p>${money(o.amount)} · ${esc(o.ref)} · ${day(o.created)} · ${seller?'买家 '+memberLink(o.buyer,o.buyerName):'收款人 '+memberLink(o.sellerId,o.sellerName||'上传者')}</p>
+ <div class="flex"><b>${orderState(o)}</b>${btn('paymentRecord','付款记录',o.id,'light')}${btn('chat',seller?'私聊买家':'私聊收款人',seller?o.buyer:o.sellerId,'link')}${reviewActions(o)}</div></article>`).join('')+(list.length?'':empty('暂无订单'))
 }
 
 async function paymentRecord(id){
@@ -64,6 +68,8 @@ async function paymentRecord(id){
  const rows=[['买家',o.buyerName],['订单号',o.ref],['订单金额',money(o.amount)],['下单时间',stamp(o.created)]]
  if(r.mode)rows.push(['提交时间',stamp(r.submitted)],['截图金额',r.cents==null?'未识别':'¥'+(r.cents/100).toFixed(2)],['收款人',r.payee||'未识别'],['付款时间',stamp(r.paid_at)],['交易单号',r.suffix?'尾号 '+r.suffix:'未识别'])
  dialog('付款记录',`<div><h3>${esc(o.title||'资料已删除')}</h3><small>${orderState(o)} · 北京时间</small></div>
+ <div class="flex">${o.seller?memberLink(o.buyer,o.buyerName):memberLink(o.sellerId,o.sellerName)}${btn('chat',o.seller?'私聊买家':'私聊收款人',o.seller?o.buyer:o.sellerId,'link')}</div>
+ ${extraBills(o,r.extras,stamp)}
  <dl class="bill-fields">${rows.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
  ${r.reason?'<p class="notice">提交时需复核 · '+esc(r.reason)+'</p>':''}
  ${r.hasImage?`<details><summary>查看付款截图 · 提交后保留 7 天</summary><img class="bill-image" src="/api/proof/${id}/image" alt="买家提交的付款截图"></details>`:r.mode?'<small>截图已过期或不可用</small>':'<small>此订单暂无截图</small>'}

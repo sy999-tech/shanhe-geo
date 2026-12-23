@@ -163,6 +163,9 @@ def init():
     create table if not exists moderation(item integer primary key);
     create table if not exists marks(uid integer,item integer,primary key(uid,item));
     """)
+    sql("create table if not exists ops_daily(day text,event text,n integer,bytes integer,primary key(day,event))")
+    if 'linkExpiry' not in [row[1] for row in sql('pragma table_info(items)')]:
+        sql("alter table items add column linkExpiry text not null default ''")
     members.init(db())
     if 'popup_notice' not in [row[1] for row in sql('pragma table_info(settings)')]:
         sql("alter table settings add column popup_notice text not null default ''")
@@ -393,6 +396,70 @@ def sync():
     return jsonify(pointDay=points.today(one),mail=messages.summary(one),revision=revision(),release=release(),account=g.uid if g.user and not g.guest else 0)
 
 
+def storage_totals():
+    return {x['pool']:dict(count=x['n'],size=x['bytes']) for x in sql("""
+        select case when blob like 's3:extra/%' then 'extra'
+                    when blob like 's3:%' then 'primary' else 'local' end pool,
+               count(*) n, coalesce(sum(size),0) bytes
+        from items where status not in ('private','deleted') and blob is not null and blob!=''
+        group by 1""")}
+
+def pool_limit(name):
+    # Conservative planning thresholds for catalog files, not a provider quota.
+    raw=os.getenv(name,'')
+    return int(raw)*10**9 if re.fullmatch('[1-9][0-9]{0,5}',raw) else 10**10
+
+def extra_ready():
+    return all(os.getenv('EXTRA_'+k) for k in ('ENDPOINT','BUCKET','ACCESS_KEY_ID','SECRET_ACCESS_KEY')) and os.environ['EXTRA_ENDPOINT'].startswith('https://')
+
+def traffic(event,size):
+    # Aggregate requests only, without account identifiers or link contents.
+    try:
+        sql("""insert into ops_daily values(date('now','+8 hours'),?,1,?)
+               on conflict(day,event) do update set n=n+1,bytes=bytes+excluded.bytes""",event,size or 0)
+    except sqlite3.Error:
+        app.logger.warning('Usage counter unavailable')
+
+@app.post('/api/operations')
+def budget_note():
+    check(g.admin)
+    limit=field('budget',9)
+    spent=field('spent',9)
+    check(all(re.fullmatch(r'[0-9]{1,6}(?:[.][0-9]{1,2})?',v) for v in (limit,spent)) and float(limit)>0,
+          '请填写美元金额，预算需大于 0。',400)
+    sql("insert or replace into metadata values('ops-budget',?)",
+        json.dumps(dict(budget=float(limit),spent=float(spent),updated=int(time.time()))))
+    return done()
+
+@app.get('/api/operations')
+def operations():
+    check(g.admin)
+    links=one("""select count(*),count(case when lower(link) like 'https://pan.bnu.edu.cn/%' then 1 end),
+        count(case when updated<=unixepoch()-2592000 or (linkExpiry!='' and linkExpiry<=date('now','+8 hours','+7 days')) then 1 end)
+        from items where status!='deleted' and ext='网盘'""")
+    usage=shutil.disk_usage(BLOBS)
+    project=os.getenv('RAILWAY_PROJECT_ID','')
+    note=one("select v from metadata where k='ops-budget'")
+    return jsonify(note=json.loads(note[0]) if note else None,pools=storage_totals(),primary=bool(os.getenv('BUCKET')),extra=extra_ready(),
+        limits=[pool_limit('PRIMARY_TARGET_GB'),pool_limit('EXTRA_TARGET_GB')],
+        volume=dict(total=usage.total,free=usage.free),backup=backups.status()['latest'],
+        project=project if re.fullmatch('[a-f0-9-]{36}',project) else '',
+        links=links[0],campus=links[1],review=links[2],
+        users=one('select count(*) from users')[0],
+        today=one("select date('now','+8 hours')")[0],
+        daily=rows("select * from ops_daily where day>=date('now','+8 hours','-6 days') order by day desc"),
+        largest=rows("""select id,title,size from items where status='public' and price=0 and
+            blob like 's3:%' order by size desc limit 5"""))
+
+def link_expiry():
+    value=field('linkExpiry',10,False)
+    if value:
+        from datetime import date
+        try: valid=date.fromisoformat(value).isoformat()==value
+        except ValueError: valid=False
+        check(valid and value>=one("select date('now','+8 hours')")[0],'请填写有效的网盘到期日期',400)
+    return value
+
 @app.get('/api/continuity')
 @app.post('/api/continuity')
 def continuity_status():
@@ -475,7 +542,7 @@ def state():
     credit=one("select v from metadata where k='library-credit'")
     conf['credit']=credit[0] if credit else ''
     if not g.user: return jsonify(settings=conf,user=None,revision=rev)
-    items=rows("""select i.id,i.title,i.materialYear,i.audience,i.folder,i.stage,i.schoolYear,i.edition,i.volume,i.cohort,i.teacher,i.ext,i.size,i.price,i.status,i.created,i.updated,i.owner,
+    items=rows("""select i.id,i.title,i.materialYear,i.audience,i.folder,i.stage,i.schoolYear,i.edition,i.volume,i.cohort,i.teacher,i.ext,i.size,i.price,i.status,i.created,i.updated,i.linkExpiry,i.owner,
     coalesce(nullif(i.author,''),u.alias,'资料库') author,
     (i.source is not null or coalesce(u.admin,0)=1) libraryCredit,i.owner=? mine,m.item is not null marked,
     (select count(*) from comments where target='item' and tid=i.id) comments,
@@ -539,7 +606,7 @@ def can_delete_item(x):
 def comments(t,i):
     return rows('select c.id,c.owner,kind,body,created,u.alias author,c.owner=? mine from comments c join users u on c.owner=u.id where target=? and tid=? order by c.id desc',g.uid,t,i)
 def etag(x):
-    return hashlib.sha256(json.dumps([x[k] for k in ('title','folder','teacher','cohort','materialYear','audience','grade','bio','description','link','code','status','price','qr','owner',*SCHOOL_KEYS)]).encode()).hexdigest()
+    return hashlib.sha256(json.dumps([x[k] for k in ('title','folder','teacher','cohort','materialYear','audience','grade','bio','description','link','code','linkExpiry','status','price','qr','owner',*SCHOOL_KEYS)]).encode()).hexdigest()
 @app.get('/api/item/<int:i>')
 def detail(i):
     x=item(i)
@@ -549,22 +616,39 @@ def detail(i):
     return jsonify(id=i,proofEnabled=automatic,checkoutPaused=bool(x['price'] and not a and seller_paused(x)),grade=x['grade'] if not g.guest and x['folder'].endswith('/期末资料') else '',canDelete=can_delete_item(x),original=etag(x) if x['owner']==g.uid or g.admin else None,description=x['description'],bio=x['bio'],link=x['link'] if a else None,code=x['code'] if a else None,access=a,order=dict(o) if o else None,comments=comments('item',i))
 from flask import redirect
 from urllib.parse import quote
-def bucket():
+def bucket(prefix=''):
     import boto3
     from botocore.config import Config
-    return boto3.client('s3',endpoint_url=os.environ['ENDPOINT'],region_name=os.getenv('REGION','auto'),
-       aws_access_key_id=os.environ['ACCESS_KEY_ID'],aws_secret_access_key=os.environ['SECRET_ACCESS_KEY'],
-       config=Config(signature_version='s3v4',s3={'addressing_style':'virtual'}))
+    return boto3.client('s3',endpoint_url=os.environ[prefix+'ENDPOINT'],region_name=os.getenv(prefix+'REGION','auto'),
+       aws_access_key_id=os.environ[prefix+'ACCESS_KEY_ID'],aws_secret_access_key=os.environ[prefix+'SECRET_ACCESS_KEY'],
+       config=Config(signature_version='s3v4',s3={'addressing_style':'path' if prefix else 'virtual'}))
+
+def object_store(blob):
+    if blob.startswith('s3:extra/'):
+        check(extra_ready(),'扩展存储暂不可用，请联系开发者。',503)
+        return bucket('EXTRA_'),os.environ['EXTRA_BUCKET'],blob[9:]
+    return bucket(),os.environ['BUCKET'],blob[3:]
+
 def offload(key):
     if not os.getenv('BUCKET'):return key
-    bucket().upload_file(str(BLOBS/key),os.environ['BUCKET'],key)
+    blob='s3:'+key
+    if extra_ready():
+        totals=storage_totals()
+        size=(BLOBS/key).stat().st_size
+        if totals.get('primary',{}).get('size',0)+size>pool_limit('PRIMARY_TARGET_GB'):
+            check(totals.get('extra',{}).get('size',0)+size<=pool_limit('EXTRA_TARGET_GB'),
+                  '扩展存储达到规划容量，请改用网盘链接。',507)
+            blob='s3:extra/'+key
+    client,name,remote=object_store(blob)
+    client.upload_file(str(BLOBS/key),name,remote)
     (BLOBS/key).unlink()
-    return 's3:'+key
+    return blob
 def serve_blob(x,mime,name,download):
     if (x['blob'] or '').startswith('s3:'):
         disposition=('attachment' if download else 'inline')+"; filename*=UTF-8''"+quote(name,safe='')
-        params={'Bucket':os.environ['BUCKET'],'Key':x['blob'][3:],'ResponseContentType':mime,'ResponseContentDisposition':disposition}
-        return redirect(bucket().generate_presigned_url('get_object',Params=params,ExpiresIn=180))
+        client,name,key=object_store(x['blob'])
+        params={'Bucket':name,'Key':key,'ResponseContentType':mime,'ResponseContentDisposition':disposition}
+        return redirect(client.generate_presigned_url('get_object',Params=params,ExpiresIn=180))
     return send_file(file_path(x),as_attachment=download,download_name=name,mimetype=mime,conditional=True)
 def file_path(x):
     if x['blob']: return BLOBS/x['blob']
@@ -577,7 +661,11 @@ def download(i):
     x=item(i)
     check(access(x) and not x['link'],'请先完成授权')
     name=re.sub(r'[/\\:\x00-\x1f]','_',display_title(x)).encode()[:235].decode('utf-8','ignore')
-    return serve_blob(x,'application/octet-stream',name+'.'+x['ext'].lower(),True)
+    result=serve_blob(x,'application/octet-stream',name+'.'+x['ext'].lower(),True)
+    if request.method=='GET' and result.status_code<400:
+        traffic('download',x['size'])
+        db().commit()
+    return result
 import base64, subprocess, tempfile
 from functools import lru_cache
 
@@ -590,7 +678,8 @@ def render_sample(blob,local,ext):
         source=folder/('source.'+ext)
         if blob.startswith('s3:'):
             from boto3.s3.transfer import TransferConfig
-            bucket().download_file(os.environ['BUCKET'],blob[3:],str(source),Config=TransferConfig(use_threads=False))
+            client,name,key=object_store(blob)
+            client.download_file(name,key,str(source),Config=TransferConfig(use_threads=False))
         else:shutil.copyfile(local,source)
         options={}
         if sys.platform.startswith('linux') and os.geteuid()==0:
@@ -701,6 +790,9 @@ def link_fields():
         u=urlsplit(l)
         check(u.scheme=='https' and u.hostname and '.' in u.hostname and not u.username and not re.search(r'[\s\\\x00-\x1f]',l),'请输入有效的 HTTPS 网盘地址',400)
     except ValueError:abort(400,description='网盘地址无效')
+    if request.form.get('mode')=='campus' or u.hostname=='pan.bnu.edu.cn':
+        check(u.netloc.lower()=='pan.bnu.edu.cn' and u.path not in ('','/','/user/login','/about','/helpCenter')
+              and not u.path.startswith('/user/'),'请复制师大云盘的文件外链，不要填写登录页或个人主页。',400)
     return l,field('code',120,False)
 def folder():
     f=field('folder',250)
@@ -890,6 +982,8 @@ def upload():
         sql('insert or ignore into folders values(?)',f)
         i=sql('insert into items(owner,title,folder,bio,description,price,ext,size,blob,link,code,qr) values(?,?,?,?,?,?,?,?,?,?,?,?)',g.uid,title,f,bio,desc,cents,ext,size,blob,link,code,q).lastrowid
         sql('update items set cohort=?,teacher=?,grade=?,stage=?,schoolYear=?,edition=?,volume=?,materialYear=?,audience=? where id=?',cohort,teacher,grade,*school,*naming,i)
+        if link:sql('update items set linkExpiry=? where id=?',link_expiry(),i)
+        traffic('link' if link else 'upload',size)
         return done(id=i,reward=points.reward_upload(sql,i,digest,title))
     except Exception:
         for k in [blob]:
@@ -917,6 +1011,7 @@ def edit():
         sql('delete from returns where item=?',x['id'])
     if x['ext']=='网盘' and x['owner']==g.uid and 'link' in request.form:
         link,code=link_fields()
+        if 'linkExpiry' in request.form:sql('update items set linkExpiry=? where id=?',link_expiry(),x['id'])
         if link!=x['link']:
             digest=points.fingerprint(link,None)
             points.check_unique(globals(),digest,exclude=x['id'])
@@ -1040,8 +1135,10 @@ def delete_item(i):
     db().commit()
     # Only remove randomly named service copies. Never follow or unlink source.
     for key in (x['blob'],x['qr']):
-        if key and re.fullmatch('s3:(?:[0-9a-f]{48}|library/[0-9a-f]{64})',key):
-            try:bucket().delete_object(Bucket=os.environ['BUCKET'],Key=key[3:])
+        if key and re.fullmatch('s3:(?:(?:extra/)?[0-9a-f]{48}|library/[0-9a-f]{64})',key):
+            try:
+                client,name,remote=object_store(key)
+                client.delete_object(Bucket=name,Key=remote)
             except Exception:app.logger.exception('Bucket cleanup failed for %s',i)
         if key and re.fullmatch('[0-9a-f]{48}',key):
             try:

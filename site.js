@@ -389,7 +389,7 @@ function renderList(){
  el.innerHTML=`<div class="trail">${trail}</div>
  ${path.endsWith('待补充培养方案')?'<p class="notice">这个年级和方向的正式课程表尚未录入，未套用其他年级的分类。</p>':''}
  ${!home?btn('support','客服与问题反馈','','link'):''}
- ${!home&&S.items.some(x=>x.mine&&(stale(x)||x.errors))?'<p class="notice">有资料收到报错，或网盘链接已超过 30 天未更新。请进入「我的上传」核对。</p>':''}
+ ${!home&&S.items.some(x=>x.mine&&(stale(x)||x.errors))?'<p class="notice">有资料收到报错，或网盘链接即将到期、已到期或超过 30 天未更新。请进入「我的上传」核对。</p>':''}
  ${filters}
  ${subs.length&&(!group||parts.length>=2)&&(!subject||parts.length>=3)&&!course&&!teacher&&!kind?`<div class="subgrid">${subs.map(n=>{let p=path+'/'+n;return btn('path',ic('folder',20)+esc(n)+'<small>'+S.items.filter(x=>x.status!=='hidden'&&under(x.folder,p)).length+'</small>',p)}).join('')}</div>`:''}
  ${path==='学科课程'?'<p class="hint">按课程大类、课程类别和课程查找。不同年级共用课程目录，培养方案按年级与方向单独归档。</p>':''}
@@ -398,7 +398,7 @@ function renderList(){
  ${list.length>more?btn('more','加载更多 '+ic('down',16),'','loadmore'):''}`
 }
 const empty=(s,b='')=>`<div class="empty">${ic('mountain',42)}<p>${s}</p>${b}</div>`
-const stale=x=>x.ext==='网盘'&&Date.now()/1000-x.updated>2592000
+const stale=x=>x.ext==='网盘'&&(Date.now()/1000-x.updated>2592000||!!x.linkExpiry&&Date.parse(x.linkExpiry+'T00:00:00+08:00')<=Date.now()+604800000)
 function row(x){
  const typ=x.ext,category=typ==='PDF'?'red':typ.startsWith('PPT')?'orange':typ.startsWith('DOC')?'blue':'green'
  const info=[schoolInfo(x)||x.audience,x.cohort,x.folder.split('/').slice(-2).join(' / '),!x.materialYear&&x.teacher?'授课教师 '+x.teacher:'',byline(x),typ,size(x.size)].filter(Boolean).join('　·　')
@@ -415,7 +415,7 @@ function postList(a){
 function developer(){
  if(!S.user.admin)return
  const c=S.settings,a=S.items.filter(x=>x.status==='private'),b=S.items.filter(x=>x.errors||x.status==='hidden')
- $('#view').innerHTML=band('开发者工作台','调整站点外观与课程目录，管理资料与价格。',btn('bulkPricing','批量定价','','primary'))+
+ $('#view').innerHTML=band('开发者工作台','调整站点外观与课程目录，管理资料与价格。','<div class="flex ops-actions">'+btn('operations','运营管理','','primary')+btn('bulkPricing','批量定价','','light')+'</div>')+
  `${memberSummaryBar()}<div class="admin"><section><h2>站点设置</h2><button type="button" class="light" data-recovery="review">密码找回申请</button><form data-form="settings">${fld('站名','brand',c.brand,8)}${fld('副标题','subtitle',c.subtitle,30)}<label>主题色<select name="theme">${opt(['松柏','海蓝','赭石'],c.theme)}</select></label>${boardLink('管理公告栏')+area('弹窗提醒（留空关闭）','popup_notice',c.popup_notice||'',500)}${submit('保存更改')}</form></section>
  <section><h2>站点管理</h2><p>上传后直接发布。在资料详情中可以编辑、退回修改、下架或删除。</p>
  <div class="flex">${btn('contact','开发者信息','','light')}${btn('support','客服反馈 · '+S.unread+' 待回复','','light')}${btn('donate','打赏设置','','light')}${btn('backupInfo','数据备份','','light')+btn('duplicates','资料查重','','light')}</div>
@@ -631,9 +631,12 @@ function write(x={},d={}){
  ${editing&&x.mine&&x.reason?`<div class="notice">退回原因　${richText(x.reason)}</div>`:''}
  ${uploadFields(x,targetYear)}
  <fieldset id="resourceContent" hidden disabled>
- ${editing?'':`<div class="radios"><label><input type="radio" name="mode" checked value="file">本地文件</label><label><input type="radio" name="mode" value="link">网盘链接</label></div>
- <label id="filebox" class="drop">PPT、Word、PDF、图片、CSV、XLSX、GeoJSON 或 ZIP · 限 100 MB<input type="file" name="file" required accept=".ppt,.pptx,.doc,.docx,.pdf,.png,.jpg,.jpeg,.gif,.bmp,.webp,.tif,.tiff,.avif,.csv,.xlsx,.geojson,.zip"></label>`}
- ${!editing||x.ext==='网盘'&&x.mine?`<fieldset id="linkbox" ${editing?'':'hidden disabled'}>${fld('网盘链接','link',d.link,1500,true,'https://','url')}${fld('提取码（选填）','code',d.code,120,false)}<small>请及时更新失效链接，每隔 30 天会在站内提醒核对。</small></fieldset>`:''}
+ ${editing?'':`<div class="radios"><label><input type="radio" name="mode" checked value="file">本地文件</label><label><input type="radio" name="mode" value="campus">师大云盘</label><label><input type="radio" name="mode" value="link">其他网盘</label></div>
+ <label id="filebox" class="drop">PPT、Word、PDF、图片、CSV、XLSX、GeoJSON 或 ZIP · 限 100 MB。更大的文件可选师大云盘。<input type="file" name="file" required accept=".ppt,.pptx,.doc,.docx,.pdf,.png,.jpg,.jpeg,.gif,.bmp,.webp,.tif,.tiff,.avif,.csv,.xlsx,.geojson,.zip"></label>`}
+ ${!editing||x.ext==='网盘'&&x.mine?`<fieldset id="linkbox" ${editing?'':'hidden disabled'}><div id="campusHelp" ${editing&&d.link?.startsWith('https://pan.bnu.edu.cn/')?'':'hidden'}>
+ ${opsLink('https://pan.bnu.edu.cn/','打开师大云盘')} ${opsLink('https://pan.bnu.edu.cn/helpCenter','外链帮助')}
+ <p>先在云盘上传文件，右键选择「外链分享」，只开通所需的查看和下载权限，设置密码和有效期，再将外链粘贴到下方。</p>
+ 仅分享有权分发的教学资料。外链可被转发，建议用于免费资料。本站不保存原文件，也无法限制云盘预览页数。</div>${fld('网盘链接','link',d.link,1500,true,'https://','url')}${fld('提取码（选填）','code',d.code,120,false)}${fld('外链到期日（选填）','linkExpiry',x.linkExpiry||'',10,false,'','date')}<small>到期前 7 天或超过 30 天未更新时，站内会提示核对。修改日期不会延长网盘有效期。</small></fieldset>`:''}
  <div id="examGrade" hidden>${fld('期末资料成绩备注（选填，仅详情可见）','grade',d.grade,50,false,'例如　期末成绩 90 或综合成绩 92')}</div>
  ${area('资料说明（选填）','description',d.description)}${area('作者介绍（选填）','bio',d.bio,500)}
  ${!editing||x.mine||(S.user.admin&&!x.owner)?payments(x):''}
@@ -673,7 +676,7 @@ async function detail(i){
  ${x.audience?'<p>适用学段　'+esc(x.audience)+'</p>':''}
  ${schoolInfo(x)?'<p class="school-detail">'+esc(schoolInfo(x))+'</p>':x.cohort?'<p>适用年级　'+esc(x.cohort)+'</p>':''}${x.teacher?'<p>授课教师　'+esc(x.teacher)+'</p>':''}${d.description?'<p>'+richText(d.description)+'</p>':''}${d.bio?'<h3>作者介绍</h3><p>'+richText(d.bio)+'</p>':''}
  ${x.status==='private'?'<p class="notice">本地待核对。请检查内容与授权，确认不含作业和个人信息。</p>':''}
- ${x.ext==='网盘'?'<p class="hint">链接更新于 '+day(x.updated)+(stale(x)?'，请及时检查是否有效。':'。失效时请在下方报错。')+'</p>':''}
+ ${x.ext==='网盘'?'<p class="hint">链接更新于 '+day(x.updated)+(x.linkExpiry?' · 到期 '+esc(x.linkExpiry):'')+(stale(x)?'，请及时检查是否有效。':'。失效时请在下方报错。')+'</p>':''}
  <div class="access">${d.access&&['PDF','DOC','DOCX','JPG','JPEG','GIF','PNG','AVIF','WEBP','BMP','TIF','TIFF'].includes(x.ext)?btn('previewPDF',ic('eye',17)+(['PDF','DOC','DOCX'].includes(x.ext)?'站内预览 · 仅前两页':'预览图片 · 最多两页'),i,'light')+'<div id="pdfReader" hidden aria-live="polite"></div>':''}${action}</div>
  ${can?'<div class="flex">'+btn('edit',ic('edit',16)+'编辑资料',i,'link')+(x.reason?'':btn('visibility',x.status==='private'?'核对并发布':x.status==='public'?'下架资料':'重新上架',i,'link'))+(S.user.admin&&x.owner&&!x.mine&&x.status==='public'?btn('return','退回修改',i,'link'):'')+(d.canDelete?btn('removeItem','删除资料',i+'|'+d.original,'link'):'')+'</div>':''}
  ${discuss('item',i,d.comments)}`)
@@ -705,6 +708,7 @@ document.addEventListener('change',e=>{
  const file=t.value==='file'
  $('#filebox').hidden=$('[name=file]').disabled=!file
  $('#linkbox').hidden=$('#linkbox').disabled=file
+ $('#campusHelp').hidden=t.value!=='campus'
  }else if(t.name==='charge'||t.name==='qrChoice')showPaymentFields()
 
 })
@@ -720,6 +724,7 @@ document.addEventListener('submit',async e=>{
  if(['upload','visibility','edit'].includes(a)&&data.get('charge')==='free')data.set('price','0')
  const b=form.querySelector('[type=submit]');b.disabled=true
  try{
+ if(a==='ops-budget'){await api('operations',data);await operations();return}
  if(a?.startsWith('books')){await saveBook(a,data);return}
  if(a==='message'){await sendLetter(form,data);return}
  if(a==='find-member'){await searchMember(data);return}
@@ -808,6 +813,7 @@ document.addEventListener('click',async e=>{
   if(S.user.guest){dialog('问题反馈','<p>请登录后提交反馈，方便开发者回复。</p>'+btn('logout','前往登录','','primary'));break}
   await helpdesk();break
  case 'donate':await tip();break
+ case 'operations':await operations();break
  case 'backupInfo':await backupInfo();break
  case 'backupNow':
   if(confirm('立即备份数据库？今天已有的副本将更新为当前状态。'))await backupInfo(true)
@@ -1009,4 +1015,59 @@ async function backupInfo(manual=false){
  <p>包括账号、密码哈希、资料目录、订单、评论和公告。恢复后需要重新登录。</p>
  <p class="notice">副本和数据库位于同一存储卷。若卷被删除，副本也会丢失。资料原文件${d.bucket?'主要存放在私有存储桶中，':''}需另行备份。网盘链接不会备份外部文件。</p>
  <small>请定期检查 Railway 账单和存储，并将数据库及资料原件另存到独立的加密存储中。</small>`)
+}
+
+function opsLink(url,label){
+ return `<a class="link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)} ${ic('arrow',15)}</a>`
+}
+function opsSize(n){
+ return n>=1e9?(n/1e9).toFixed(2)+' GB':n>=1e6?(n/1e6).toFixed(1)+' MB':n?Math.ceil(n/1000)+' KB':'0 B'
+}
+function opsMeter(title,n,total,note,format=opsSize){
+ const ratio=n/total,flag=ratio>=.9?'紧张':ratio>=.7?'留意':''
+ return `<div class="ops-meter"><div><strong>${title}</strong><b>${format(n)} / ${format(total)}</b></div>
+ <progress aria-label="${title}" class="${ratio>=.9?'high':flag?'watch':''}" value="${Math.min(1,ratio)}" max="1"></progress>
+ <small>${flag?flag+' · ':''}${note}</small></div>`
+}
+async function operations(){
+ const d=await api('operations')
+ if(!S.user?.admin||page!=='开发者')return
+ const traffic=(event,today)=>d.daily.filter(r=>r.event===event&&(!today||r.day===d.today))
+   .reduce((a,r)=>({n:a.n+r.n,bytes:a.bytes+r.bytes}),{n:0,bytes:0})
+ const activity=t=>['upload','download','link'].map(event=>{
+  const r=traffic(event,t)
+  return `<span>${r.n}${event==='link'?'':'<small>'+opsSize(r.bytes)+'</small>'}</span>`
+ }).join('')
+ const pool=(k,i,name)=>opsMeter(name,d.pools[k]?.size||0,d.limits[i],(d.pools[k]?.count||0)+' 份 · 规划余量 '+opsSize(Math.max(0,d.limits[i]-(d.pools[k]?.size||0))))
+ const n=d.note,usd=x=>'$'+x.toFixed(2)
+ const checks=S.items.filter(x=>stale(x)).slice(0,8)
+ const entry=x=>btn('item',`<span>${esc(x.title)}</span><small>${x.ext==='网盘'?(x.linkExpiry?'到期 '+esc(x.linkExpiry):'核对链接'):opsSize(x.size)}</small>`,x.id,'ops-entry')
+ dialog('运营管理',`<section class="ops">
+ <div class="grade"><small>北京时间 · ${d.today}　${d.users} 名注册用户</small>
+ <div class="ops-activity"><small>范围</small><small>上传</small><small>下载请求</small><small>新外链</small>
+ <b>今天</b>${activity(true)}<b>近 7 天</b>${activity(false)}</div>
+ <small>自功能上线起统计。下载按授权请求的文件大小累计，含重复请求，不代表实际流量。</small></div>
+ <div class="flex between"><h3>存储分布</h3>${btn('operations','刷新','','link')}</div>
+ ${d.primary||d.pools.primary?pool('primary',0,'主存储桶'):''}
+ ${d.extra||d.pools.extra?pool('extra',1,'扩展桶'+(d.extra?'':' · 未连接')):'<small>扩展桶尚未配置，未计入容量。</small>'}
+ ${opsMeter('服务器磁盘',d.volume.total-d.volume.free,d.volume.total,'文件系统可用 '+opsSize(d.volume.free)+' · 含数据库与临时文件')}
+ <small>桶容量为规划参考值，未含外部文件及未登记对象。实际配额请查看服务商后台。达到 70% 和 90% 时在此提示。</small>
+ <p>最近数据库备份　${d.backup?memberDate(d.backup):'暂无'}　${btn('backupInfo','查看备份','','link')}</p>
+ <h3>网盘外链 · ${d.links} 份</h3>
+ <p>师大云盘 ${d.campus} 份　待核对 ${d.review} 份</p>
+ <small>7 天内到期、已过期或 30 天未更新的链接需核对。外链内容由网盘管理。</small>
+ ${checks.map(entry).join('')}
+ ${d.largest.length?'<details><summary>占空间最大的免费资料</summary>'+d.largest.map(entry).join('')+'</details>':''}
+ <h3>账户与费用</h3><div class="ops-accounts">
+ ${opsLink('https://railway.com/workspace/usage','Railway 用量与账单')}
+ ${opsLink(d.project?'https://railway.com/project/'+d.project:'https://railway.com/dashboard',d.project?'山河集项目':'Railway 控制台')}
+ ${opsLink('https://pan.bnu.edu.cn/','我的师大云盘')}
+ ${opsLink('https://github.com/sy999-tech/shanhe-geo','山河集代码仓库')}</div>
+ <small>使用浏览器当前登录的账户。师大云盘需单独登录，本站不保存校园密码。</small>
+ ${n?opsMeter('已用 / 预算',n.spent,n.budget,'手动记录于 '+memberDate(n.updated)+' · 非实时账单',usd):''}
+ <details><summary>记录本期预算与用量</summary>
+ <form data-form="ops-budget"><small>请按 Railway 用量页手动填写。此记录只用于对照，不改变平台扣费或限额。</small>
+ <div class="ops-accounts"><label>预算（美元）<input name="budget" required type="number" step="0.01" min="0.01" value="${n?.budget??5}"></label>
+ <label>已用（美元）<input name="spent" required type="number" step="0.01" min="0" value="${n?.spent??''}"></label></div>
+ ${submit('保存记录')}</form></details></section>`)
 }

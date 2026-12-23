@@ -140,7 +140,8 @@ def missing(env,size=None):
 def index_old(env,row):
     blob=row['blob']
     if blob.startswith('s3:'):
-        obj=env['bucket']().get_object(Bucket=os.environ['BUCKET'],Key=blob[3:])
+        client,name,key=env['object_store'](blob)
+        obj=client.get_object(Bucket=name,Key=key)
         with closing(obj['Body']) as stream:
             digest=hash_stream(stream)
     else:

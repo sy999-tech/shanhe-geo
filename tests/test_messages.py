@@ -72,12 +72,13 @@ def upload(client,follow,status):
 upload(c,row['followId'],409)
 upload(b,row['followId']+1,409)
 upload(b,row['followId'],200)
+proofs.ocr_pool.submit(lambda:None).result(timeout=5)
 upload(b,row['followId'],409)
 assert a.get('/api/payment-alerts').json['pending']==[o['id']]
-assert not b.get('/api/item/'+str(i)).json['access']
+assert b.get('/api/item/'+str(i)).json['access']
 url='/api/proof/'+str(o['id'])+'/extra/'+str(row['followId'])
 assert a.get(url).status_code==b.get(url).status_code==200 and c.get(url).status_code==404
-post(a,'confirm',id=o['id'])
+post(a,'verify-proof',id=o['id'])
 assert b.get('/api/item/'+str(i)).json['access']
 assert not b.get('/api/state').json['orders'][0]['followState']
 post(a,'request-payment',403,**params)

@@ -119,7 +119,7 @@ async function checkPaymentAlerts(){
   const changed=pending.some(id=>!seen.includes(id))
   if(changed){
    const title='山河集 · 收款待核实'
-   const options={body:'买家已标记付款。请核对微信账单后再开放资料。',tag:key,icon:'/static/mark.svg'}
+   const options={body:'有新付款记录，请在微信中核对实际到账。',tag:key,icon:'/static/mark.svg'}
    try{
     const notice=new Notification(title,options)
     notice.onclick=()=>{window.focus();notice.close();goToReceipts()}
@@ -446,7 +446,7 @@ function newReceipt(){
 }
 function receiptBook(){
  const saved=S.receipts.filter(r=>r.value!=='tip')
- dialog('我的收款码',`${btn('proofSettings','截图审核设置','','light')}<p class="hint">上传一次，发布或编辑收费资料时就可以直接选用。</p>
+ dialog('我的收款码',`${btn('proofSettings','收款人比对设置','','light')}<p class="hint">上传一次，发布或编辑收费资料时就可以直接选用。</p>
  ${saved.map(r=>`<div class="receipt-row"><img src="${esc(r.url)}" alt="微信收款码"><b>${esc(r.label)}</b>${btn('removeReceipt','移除',r.value.slice(6),'link')}</div>`).join('')}
  ${S.receipts.some(r=>r.value==='tip')?'<small>你的开发者打赏码也可以直接选用。请在打赏设置中管理。</small>':''}
  <form data-form="receipt"><input type="hidden" name="action" value="add">${newReceipt()}${submit('保存收款码')}</form>`)
@@ -506,7 +506,7 @@ function payments(x={}){
  <div class="flex between"><h3>分享方式</h3><div class="radios"><label><input type="radio" name="charge" ${paid?'':'checked'} value="free">免费共享</label><label><input name="charge" type="radio" ${paid?'checked':''} value="paid">收费资料</label></div></div>
  <fieldset id="paybox" ${paid?'':'hidden disabled'}>
  <small>买家也可使用积分兑换。每 1 元对应 100 积分，每笔兑换你固定获得 1 积分，不能提现。</small>
- <small>在「我的空间 → 收款核实」可为收款码设置截图自动解锁。未开启或识别未通过时，需核对微信账单后手动开放。</small>
+ <small>买家提交未重复的图片即可解锁。系统无法确认到账，请在「我的空间 → 收款核实」对照微信账单，必要时发起补缴。</small>
  <label>价格（元）<input type="number" name="price" min="0.10" max="200" step="0.01" required placeholder="0.10 至 200.00" value="${paid?(x.price/100).toFixed(2):''}"></label>
  <label>微信收款码<select name="qrChoice">${options.map(r=>`<option value="${esc(r.value)}" data-image="${esc(r.url||'')}">${esc(r.label)}</option>`).join('')}</select></label>
  <div id="qrSample" class="receipt-row" ${first.url?'':'hidden'}><img ${first.url&&paid?'src="'+esc(first.url)+'"':''} alt="所选收款码"><small>请确认收款人。买家标记付款后，到「我的空间 → 收款核实」核对到账。</small></div>
@@ -664,8 +664,9 @@ async function detail(i){
   action=d.link?`<a class="primary" href="${esc(d.link)}" target="_blank" rel="noreferrer noopener">${ic('link')}打开${x.ext}</a>${d.code?'<p>提取码　'+esc(d.code)+'</p>':''}<small>外部网站 · ${esc(new URL(d.link).hostname)}</small>`:`<a class="primary" href="/file/${i}" download>${ic('dl')}下载 ${x.ext}　${size(x.size)}</a>`
  }else if(d.checkoutPaused)action='<p>暂时无法收款，请勿付款。若已付款，请联系开发者。</p>'+btn('support','联系客服','','link')
  else if(!o)action=btn('order',ic('lock')+'微信扫码获取 · '+money(x.price),i,'primary')
- else if(o.status==='paid')action=`<p>订单 ${o.ref} 正等待上传者核实，请勿重复付款。</p>`+btn('paymentRecord','查看付款记录',o.id,'light')+btn('item','刷新状态',i,'link')
- else action=proofCheckout(x,o,d.proofEnabled)
+ else if(d.followState==='due')action='<p>请先核对原订单，已扣款勿重复支付。</p>'+btn('repay','核对并补交截图',o.id,'primary')
+ else if(!d.proofEnabled)action='<p>当前订单无法提交截图，请联系收款人，勿重复付款。</p>'+btn('paymentRecord','付款记录',o.id,'light')
+ else action=proofCheckout(x,o)
  if(!S.user.guest&&!d.access&&!d.checkoutPaused&&(!o||o.status==='open')){
   const choice=redemptionChoice(x,o)
   action=o?action+choice:choice+action
@@ -728,16 +729,15 @@ document.addEventListener('submit',async e=>{
  if(a?.startsWith('books')){await saveBook(a,data);return}
  if(a==='message'){await sendLetter(form,data);return}
  if(a==='find-member'){await searchMember(data);return}
- if(a==='proof')b.textContent='正在识别账单…'
+ if(a==='proof')b.textContent='正在提交截图…'
  const res=await api(a,data)
  if(a==='register'||a==='login'){reg=false;reset();page='资料库'}
  if(a==='upload'){navigate('我的空间');tab='我的上传'}
  if(a==='post')q=''
  await load()
  if(a==='request-payment'){modal.close();toast('已发送订单私信和补缴提醒');return}
- if(a==='proof'&&data.has('follow')){toast('凭证已补交，请等待核实');return}
- if(a==='proof'){await detail(form.dataset.item);toast(res.mode==='auto'?'凭证通过，资料已解锁':'已提交人工核实，请勿重复付款');return}
- if(a==='proof-settings'){await proofSettings();toast(data.get('payee').trim()?'已启用截图审核':'已切换为人工核实');return}
+ if(a==='proof'){await detail(form.dataset.item);toast('截图已提交，资料已解锁');return}
+ if(a==='proof-settings'){await proofSettings();toast('收款人比对设置已保存');return}
  if(a==='tickets'||a==='reply')await helpdesk()
  else if(a==='tip')await tip()
  else if(a==='receipt')receiptBook()
@@ -749,7 +749,7 @@ document.addEventListener('submit',async e=>{
  if(res.reward){toast((a==='upload'?'资料已发布':'已回复')+'，获得 '+pointsText(res.reward));return}
  if(a==='bulk-pricing'){toast('已更新 '+res.changed+' 份资料，另有 '+(res.total-res.changed)+' 份设置未变');return}
  toast(({login:'已登录',register:'注册成功',password:'密码已修改',upload:'资料已发布',visibility:'资料已发布',post:'需求已发布',folder:'目录已建立',course:'课程已添加，目录已同步',announcement:'公告已保存',comment:'已发送'})[a]||'已保存')
- }catch(err){toast(err.message)}finally{b.disabled=false;if(a==='proof')b.textContent=data.has('follow')?'提交补缴凭证':'提交付款截图'}
+ }catch(err){toast(err.message)}finally{b.disabled=false;if(a==='proof')b.textContent=data.has('follow')?'提交补缴凭证':'提交截图并解锁'}
 })
 document.addEventListener('click',async e=>{
  const b=e.target.closest('[data-act]')
@@ -837,7 +837,7 @@ document.addEventListener('click',async e=>{
  case 'claim':dialog('绑定线上开发者',`<form data-form="claim">${fld('本机开发者工作台提供的绑定码','key','',128,true,'','password')}${submit('绑定此账号')}</form>`);break
  case 'logout':await api('logout',{});modal.close();await load();break
  case 'plan':modal.close();navigate('资料库');path='教务资料/培养方案';shell();break
- case 'about':dialog('资料使用说明','<p class="notice">'+internalNote+'</p><h3>分享前请核对</h3><p>只上传有权分享的内容，排除个人作业、成绩、私人联系方式和未授权教材。网盘分享请及时续期，收到报错后可在「我的上传」编辑链接。</p><h3>扫码与核实</h3><p>请先确认资料和收款人信息。上传者可在「我的空间 → 收款核实」开启截图审核。截图审核通过即解锁，实际到账请核对微信账单。遇到问题可在资料页留言，请勿公开支付截图或个人信息。</p><h3>账号信息</h3><p>本平台保存注册时填写的姓名和学号，公开互动仅显示昵称。请勿分享密码，谨慎打开外部链接或含宏文件。</p>');break
+ case 'about':dialog('资料使用说明','<p class="notice">'+internalNote+'</p><h3>分享前请核对</h3><p>只上传有权分享的内容，排除个人作业、成绩、私人联系方式和未授权教材。网盘分享请及时续期，收到报错后可在「我的上传」编辑链接。</p><h3>扫码与核实</h3><p>请先确认资料和收款人信息。付款后提交未重复的截图即解锁。上传者请在「我的空间 → 收款核实」对照微信账单核实到账。遇到问题可在资料页留言，请勿公开支付截图或个人信息。</p><h3>账号信息</h3><p>本平台保存注册时填写的姓名和学号，公开互动仅显示昵称。请勿分享密码，谨慎打开外部链接或含宏文件。</p>');break
  case 'item':await detail(v);break
  case 'review':review();break
  case 'mark':await api('mark',{id:v});await load();if(modal.open){if($('.modalhead h2').textContent==='核对本地资料')review();else await detail(v)}break
@@ -855,7 +855,7 @@ document.addEventListener('click',async e=>{
  case 'proofSettings':await proofSettings();break
  case 'paymentRecord':await paymentRecord(v);break
  case 'verify-proof':if(confirm('已在微信账单核对这笔收入？')){await api(a,{id:v});await load();await paymentRecord(v)}break
- case 'paid':{const [id,i,ref]=v.split('|');if(confirm('确认已通过微信支付并备注订单号？')){await api(a,{id,ref});await load();await detail(i)}break}
+ case 'paid':{const [id,i,ref]=v.split('|');if(confirm('使用人工核实需等待收款人确认。已有截图请取消并直接上传。确认申请人工核实？')){await api(a,{id,ref});await load();await detail(i)}break}
  case 'reject':case 'confirm':if(confirm(a==='confirm'?'已在微信账单核对订单号与金额，确定解锁？':'未查到这笔收入，将订单退回买家核对？')){await api(a,{id:v});await load();modal.close();toast('订单已更新')}break
  case 'removeItem':{
  const [id,original]=v.split('|'),x=it(id)
@@ -1058,6 +1058,7 @@ async function operations(){
  <small>7 天内到期、已过期或 30 天未更新的链接需核对。外链内容由网盘管理。</small>
  ${checks.map(entry).join('')}
  ${d.largest.length?'<details><summary>占空间最大的免费资料</summary>'+d.largest.map(entry).join('')+'</details>':''}
+ <h3>微信截图解锁</h3><small>切换规则时，已为 ${d.released} 笔留有截图的待核实订单开放资料。解锁不代表已到账，请在「收款核实」核对。</small>
  <h3>账户与费用</h3><div class="ops-accounts">
  ${opsLink('https://railway.com/workspace/usage','Railway 用量与账单')}
  ${opsLink(d.project?'https://railway.com/project/'+d.project:'https://railway.com/dashboard',d.project?'山河集项目':'Railway 控制台')}

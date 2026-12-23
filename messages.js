@@ -166,7 +166,7 @@ function sellerReminder(manual=false){
   }catch{}
  }
  const count=S.orders.filter(o=>o.seller&&!o.deleted&&(o.proofMode==='auto'||o.status==='paid')).length
- dialog('请定期核对微信到账',`<p>${count?'有 '+count+' 笔订单尚未核实。':''}建议每周打开微信账单，逐笔核对金额、时间和交易单号。截图审核通过仍可能未到账。</p>
+ dialog('请定期核对微信到账',`<p>${count?'有 '+count+' 笔订单尚未核实。':''}建议每周打开微信账单，逐笔核对金额、时间和交易单号。截图解锁后仍可能未到账。</p>
  <p>如查不到款项，请打开「付款记录」私聊买家。确认需要补缴后，再发送订单提醒。已扣款的买家可以补交凭证。</p>
  <small>本设备每隔 7 天，在你下次进入收款核实时提醒。</small>${btn('close','知道了，去核对','','primary')}`)
 }
@@ -198,7 +198,7 @@ function repayment(){
  const due=dueOrders()
  const el=$('#view')
  if(!o||o.followState!=='due'){
-  el.innerHTML=`<section class="repay-done">${ic('shield',34)}<h2>${o?.followState==='submitted'?'已补交凭证，等待收款人核实':'该提醒已结束'}</h2><p>请勿重复付款。</p>
+  el.innerHTML=`<section class="repay-done">${ic('shield',34)}<h2>${o?.followState==='submitted'?'已补交凭证，资料已解锁':'该提醒已结束'}</h2><p>请勿重复付款。</p>
   <div class="flex">${btn('myOrders','查看我的订单','','light')}${due.length?btn('repay','下一笔待核对订单',due[0].id,'primary'):''}</div></section>`
   return
  }
@@ -213,7 +213,7 @@ function repayment(){
  <form data-form="proof" data-id="${o.id}" data-item="${o.item}">
  <input type="hidden" name="ref" value="${esc(o.ref)}"><input type="hidden" name="follow" value="${o.followId}">
  <label>补交微信账单截图 · 最多 5 MB<input name="proof" type="file" required accept="image/png,image/jpeg,image/webp"></label>
- <small>请保留金额、收款人、付款时间、交易单号和交易状态，裁掉其他私人信息。截图仅买卖双方可查看，保留 7 天。补交后由收款人手动核实。</small>
+ <small>请保留金额、收款人、付款时间、交易单号和交易状态，裁掉其他私人信息。截图仅买卖双方可查看，保留 7 天。提交后即可获取资料，收款人后续对账。</small>
  ${submit('提交补缴凭证')}</form>`:'<p class="notice">订单当前无法收款，请勿转账。请联系收款人或客服。</p>'}
  </section></div></section>`
  if($('#due-switch'))$('#due-switch').onchange=e=>openRepay(e.target.value)

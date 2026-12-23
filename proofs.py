@@ -10,7 +10,8 @@ import subprocess
 import time
 import unicodedata
 from datetime import datetime, timezone, timedelta
-from threading import BoundedSemaphore, Lock
+from threading import Lock
+from concurrent.futures import ThreadPoolExecutor
 
 from flask import g, jsonify, request, send_file
 from PIL import Image, ImageOps
@@ -18,7 +19,8 @@ from PIL import Image, ImageOps
 CST = timezone(timedelta(hours=8))
 TTL = 7 * 86400
 MAX_BYTES = 5 * 1024 * 1024
-ocr_slot = BoundedSemaphore(1)
+ocr_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='receipt')
+PENDING = '正在提取账单信息，不影响下载'
 
 
 def init(db):
@@ -38,8 +40,36 @@ def init(db):
         reason TEXT NOT NULL, created INTEGER NOT NULL, image_key TEXT);
     CREATE TABLE IF NOT EXISTS used_proofs(
         digest TEXT PRIMARY KEY, ref TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS proof_jobs(
+        image_key TEXT PRIMARY KEY, oid INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+        follow INTEGER, expected TEXT, submitted INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS proof_attempts(uid INTEGER, created INTEGER);
     """)
+
+
+def release_pending(db):
+    """A paid marker alone is never evidence of an image submission."""
+    db.execute("begin immediate")
+    if db.execute("select 1 from metadata where k='proof-immediate-v1'").fetchone():
+        db.commit()
+        return
+    pending = db.execute("""select o.id,p.mode,f.submitted from orders o
+        join items i on i.id=o.item and i.status in ('public','hidden') and i.price=o.amount
+        join order_sellers s on s.oid=o.id and s.uid=i.owner
+        join checkout_receipts cr on cr.oid=o.id and cr.receipt=i.qr
+        left join payment_proofs p on p.oid=o.id
+        left join followups f on f.oid=o.id and f.state='submitted' and f.image_key is not null
+        where o.status='paid' and o.amount>0 and not exists(select 1 from point_orders where oid=o.id)
+        and ((p.mode='review' and p.image_key is not null) or (p.oid is null and f.submitted is not null))""").fetchall()
+    for oid,mode,submitted in pending:
+        if mode:
+            db.execute("update payment_proofs set mode='auto' where oid=?", (oid,))
+        else:
+            db.execute("""insert into payment_proofs(oid,mode,reason,created)
+                values(?,'auto','请查看补交的凭证',?)""",(oid,submitted))
+        db.execute("update orders set status='confirmed' where id=?",(oid,))
+    db.execute("insert into metadata values('proof-immediate-v1',?)",(str(len(pending)),))
+    db.commit()
 
 
 def compact(s):
@@ -95,7 +125,7 @@ def parse(text, expected, cents, created, now, ref):
     if amount!=cents:
         failures.append('金额不符或不清晰')
     if not expected:
-        failures.append('此收款码使用人工核实')
+        failures.append('未设置收款人比对名')
     elif payee!=compact(expected):
         failures.append('收款人不符或不清晰')
     if stamp is None or not max(created-60,now-86400)<=stamp<=now+60:
@@ -140,6 +170,51 @@ def install(app, env):
     folder.mkdir(mode=0o700, exist_ok=True)
     last_clean = 0
     cleanup_lock = Lock()
+
+    def inspect_job(key):
+        # Only annotate the matching image. Never change access or seller verification here.
+        with app.app_context():
+            job = one("""select j.*,o.ref,o.amount,o.created from proof_jobs j
+                         join orders o on o.id=j.oid where j.image_key=?""",key)
+            if not job:
+                return
+            try:
+                with Image.open(folder/key) as image:
+                    text = recognize(image)
+                amount,name,stamp,serial,reason = parse(text,job['expected'],job['amount'],
+                    job['created'],job['submitted'],job['ref'])
+                if not text.strip():
+                    reason = '未能读取截图，请核对微信账单'
+            except Exception:
+                amount=name=stamp=serial=None
+                reason='无法自动识别，请核对微信账单'
+            sql('begin immediate')
+            if serial:
+                tx='tx:'+hashlib.sha256(serial.encode()).hexdigest()
+                prev=one('select ref from used_proofs where digest=?',tx)
+                if prev and prev[0]!=job['ref']:
+                    reason='交易单号与其他订单重复，请重点复核'+('、'+reason if reason else '')
+                sql('insert or ignore into used_proofs values(?,?)',tx,job['ref'])
+            params=(amount,name,stamp,serial[-6:] if serial else None,reason,job['oid'],key)
+            if job['follow']:
+                sql("""update followups set cents=?,payee=?,paid_at=?,suffix=?,reason=?
+                    where oid=? and image_key=? and id=?""",*params,job['follow'])
+            else:
+                sql("""update payment_proofs set cents=?,payee=?,paid_at=?,suffix=?,reason=?
+                    where oid=? and image_key=?""",*params)
+            sql('delete from proof_jobs where image_key=?',key)
+            sql('update revisions set id=id+1')
+            db().commit()
+
+    def schedule(key):
+        try:
+            ocr_pool.submit(inspect_job,key)
+        except RuntimeError:
+            app.logger.warning('Receipt OCR deferred until restart')
+
+    with app.app_context():
+        for job in rows('select image_key from proof_jobs order by submitted'):
+            schedule(job['image_key'])
 
     @app.before_request
     def cleanup_proofs():
@@ -188,13 +263,17 @@ def install(app, env):
         return done()
 
     def available(oid, ref, follow):
-        row = one("""select o.amount,o.created,i.qr,n.name,i.owner from orders o
+        row = one("""select o.amount,o.created,i.qr,n.name,i.owner,o.status from orders o
           join items i on i.id=o.item join order_sellers s on s.oid=o.id and s.uid=i.owner
+          join checkout_receipts cr on cr.oid=o.id and cr.receipt=i.qr
           join receipts r on i.qr='saved:'||r.id and i.owner=r.uid
           left join receipt_names n on n.receipt=r.id
           left join followups f on f.oid=o.id and f.state='due' and f.receipt=i.qr
           where o.id=? and o.buyer=? and o.ref=? and
-          ((?='' and o.status='open') or (f.id=? and o.status in ('paid','confirmed')))
+          ((?='' and o.status in ('open','paid')
+             and not exists(select 1 from followups a where a.oid=o.id and a.state in ('due','submitted'))
+             and not exists(select 1 from payment_proofs p where p.oid=o.id and p.mode!='rejected'))
+           or (f.id=? and o.status in ('paid','confirmed')))
           and i.status='public' and o.amount=i.price and i.price>0""",oid,g.uid,ref,follow,follow)
         check(row and not env['seller_paused'](row),'订单或收款信息已变化，请刷新核对，勿重复付款',409)
         return dict(row)
@@ -206,55 +285,42 @@ def install(app, env):
         follow=field('follow',15,False)
         order = available(oid,ref,follow)
         check(shutil.disk_usage(folder).free>64*1024**2,'截图存储空间不足，请改用人工核实',503)
-        check(ocr_slot.acquire(False),'正在识别其他账单，请稍后再提交，无需重新付款',429)
+        sql('begin immediate')
+        sql('delete from proof_attempts where created<unixepoch()-3600')
+        check(one('select count(*) from proof_attempts where uid=?',g.uid)[0]<12,
+              '提交过于频繁，请稍后重试或选择人工核实',429)
+        sql('insert into proof_attempts values(?,unixepoch())',g.uid)
+        db().commit()
+        image = prepare(request.files.get('proof'),check)
+        digest = 'img:'+hashlib.sha256(str(image.size).encode()+image.tobytes()).hexdigest()
+        filename = secrets.token_hex(24)+'.jpg'
+        dest = folder/filename
         try:
+            image.save(dest,'JPEG',quality=85,optimize=True)
             sql('begin immediate')
-            sql('delete from proof_attempts where created<unixepoch()-3600')
-            check(one('select count(*) from proof_attempts where uid=?',g.uid)[0]<12,
-                  '提交过于频繁，请稍后重试或选择人工核实',429)
-            sql('insert into proof_attempts values(?,unixepoch())',g.uid)
-            db().commit()
-            image = prepare(request.files.get('proof'),check)
-            digest = 'img:'+hashlib.sha256(str(image.size).encode()+image.tobytes()).hexdigest()
-            try:
-                text = recognize(image)
-            except (OSError,subprocess.SubprocessError):
-                text = ''
+            check(available(oid,ref,follow)==order,'订单已更新，请刷新核对，勿重复付款',409)
+            check(sql('insert or ignore into used_proofs values(?,?)',digest,ref).rowcount,
+                  '该截图已提交过。请查看原订单或联系收款人，勿重复付款。',409)
             now = int(time.time())
-            amount,name,stamp,serial,reason = parse(text,order['name'],order['amount'],order['created'],now,ref)
-            if not text.strip():
-                reason = '未能读取截图，请上传者核对微信账单'
-            sql('begin immediate')
-            check(available(oid,ref,follow)==order,'收款设置已更新，请刷新核对，勿重复付款',409)
-            keys = [digest]
-            if serial:
-                keys.append('tx:'+hashlib.sha256(serial.encode()).hexdigest())
-            for key in keys:
-                prev = one('select ref from used_proofs where digest=?',key)
-                check(not prev or (prev[0]==ref and key!=digest),
-                      '截图或交易单号已提交过，请核对原订单或申请人工核实，勿重复付款',409)
-                sql('insert or ignore into used_proofs values(?,?)',key,ref)
-            mode = 'review' if reason else 'auto'
-            filename = secrets.token_hex(24)+'.jpg'
-            dest = folder/filename
-            try:
-                image.save(dest,'JPEG',quality=85,optimize=True)
-                if follow:
-                    check(sql("""update followups set state='submitted',cents=?,payee=?,paid_at=?,
-                      suffix=?,reason=?,submitted=?,image_key=? where oid=? and id=? and state='due'""",
-                      amount,name,stamp,serial[-6:] if serial else None,reason,now,filename,oid,follow).rowcount)
-                    messages.notify(sql,g.uid,order['owner'],'已补交付款凭证，请在微信账单核实。',oid)
-                    sql('update revisions set id=id+1')
-                    return done(mode='review',reason=reason)
-                sql('insert or replace into payment_proofs values(?,?,?,?,?,?,?,?,?)',
-                    oid,mode,amount,name,stamp,serial[-6:] if serial else None,reason,now,filename)
-                sql('update orders set status=? where id=?','paid' if reason else 'confirmed',oid)
-                return done(mode=mode, reason=reason)
-            except Exception:
-                dest.unlink(missing_ok=True)
-                raise
-        finally:
-            ocr_slot.release()
+            if follow:
+                check(sql("""update followups set state='submitted',reason=?,submitted=?,image_key=?
+                    where oid=? and id=? and state='due'""",PENDING,now,filename,oid,follow).rowcount)
+                messages.notify(sql,g.uid,order['owner'],'已补交付款凭证，请在微信账单核实。',oid)
+                sql("""insert or ignore into payment_proofs(oid,mode,reason,created)
+                       values(?,'auto','请查看补交的凭证',?)""",oid,now)
+                sql('update revisions set id=id+1')
+            else:
+                sql("""insert or replace into payment_proofs(oid,mode,reason,created,image_key)
+                    values(?,'auto',?,?,?)""",oid,PENDING,now,filename)
+            if order['status']!='confirmed':
+                sql("update orders set status='confirmed' where id=?",oid)
+            sql('insert into proof_jobs values(?,?,?,?,?)',filename,oid,follow or None,order['name'],now)
+            db().commit()
+        except Exception:
+            dest.unlink(missing_ok=True)
+            raise
+        schedule(filename)
+        return jsonify(ok=True,mode='auto',reason=PENDING)
 
     def record(oid):
         row = one("""select p.mode,p.cents,p.payee,p.paid_at,p.suffix,p.reason,p.created submitted,

@@ -294,6 +294,7 @@ def init():
     messages.init(db())
     points.init(db())
     db().commit()
+    proofs.release_pending(db())
 def prune_folders():
     sql("""delete from folders where (path in ('教学资源/教学设计','教学资源/PPT 课件') or path like '学科课程/拓展与补充/日语/%')
         and not exists(select 1 from items where folder=folders.path and status!='deleted')""")
@@ -440,7 +441,8 @@ def operations():
     usage=shutil.disk_usage(BLOBS)
     project=os.getenv('RAILWAY_PROJECT_ID','')
     note=one("select v from metadata where k='ops-budget'")
-    return jsonify(note=json.loads(note[0]) if note else None,pools=storage_totals(),primary=bool(os.getenv('BUCKET')),extra=extra_ready(),
+    released=one("select v from metadata where k='proof-immediate-v1'")
+    return jsonify(released=int(released[0]) if released else 0,note=json.loads(note[0]) if note else None,pools=storage_totals(),primary=bool(os.getenv('BUCKET')),extra=extra_ready(),
         limits=[pool_limit('PRIMARY_TARGET_GB'),pool_limit('EXTRA_TARGET_GB')],
         volume=dict(total=usage.total,free=usage.free),backup=backups.status()['latest'],
         project=project if re.fullmatch('[a-f0-9-]{36}',project) else '',
@@ -476,7 +478,9 @@ def payment_alerts():
     # Report only the signed-in seller's pending order ids.
     result=sql("""select o.id from orders o join items i on i.id=o.item
         left join followups f on f.oid=o.id and f.state in ('due','submitted')
-        where i.owner=? and i.status!='deleted' and (f.state='submitted' or (o.status='paid' and f.id is null)) order by o.id""",g.uid)
+        left join payment_proofs p on p.oid=o.id
+        where i.owner=? and i.status!='deleted' and (f.state='submitted' or
+        (f.id is null and (o.status='paid' or (o.status='confirmed' and p.mode='auto')))) order by o.id""",g.uid)
     return jsonify(uid=g.uid,pending=[r[0] for r in result])
 
 @app.post('/api/guest')
@@ -551,7 +555,9 @@ def state():
     where i.status!='deleted' and (i.status='public' or ? or i.owner=? or exists(select 1 from orders where item=i.id and buyer=? and status in ('paid','confirmed')))
     order by i.created desc,i.id desc""",g.uid,g.uid,g.admin,g.uid,g.uid)
     posts=rows("""select p.*,u.alias author,p.owner=? mine,(select count(*) from comments where target='post' and tid=p.id) comments from posts p join users u on u.id=p.owner order by p.id desc""",g.uid)
-    orders=rows("""select o.*,i.title,i.status='deleted' deleted,u.alias buyerName,s.uid=? seller,p.mode proofMode,po.created pointPaid,po.refunded pointRefunded,
+    orders=rows("""select o.*,i.title,i.status='deleted' deleted,u.alias buyerName,s.uid=? seller,p.mode proofMode,
+        (p.mode='auto' and (p.reason like '%单号与其他订单重复%' or p.reason like '%金额不符%' or
+        p.reason like '%交易状态需确认%' or p.reason like '%收款人不符%')) proofWarning,po.created pointPaid,po.refunded pointRefunded,
         s.uid sellerId,v.alias sellerName,f.id followId,f.state followState,f.note followNote,
         (i.status='public' and i.price=o.amount and i.qr=cr.receipt and i.owner=s.uid and m.suspended=0) payable
         from orders o join items i on i.id=o.item join users u on u.id=o.buyer
@@ -612,8 +618,9 @@ def detail(i):
     x=item(i)
     a=access(x)
     o=order_for(i)
-    automatic=bool(o and one("select 1 from receipt_names n join receipts r on n.receipt=r.id where r.uid=? and 'saved:'||r.id=?",x['owner'],x['qr']))
-    return jsonify(id=i,proofEnabled=automatic,checkoutPaused=bool(x['price'] and not a and seller_paused(x)),grade=x['grade'] if not g.guest and x['folder'].endswith('/期末资料') else '',canDelete=can_delete_item(x),original=etag(x) if x['owner']==g.uid or g.admin else None,description=x['description'],bio=x['bio'],link=x['link'] if a else None,code=x['code'] if a else None,access=a,order=dict(o) if o else None,comments=comments('item',i))
+    automatic=bool(o and x['price'] and x['status']=='public' and x['qr'])
+    follow=one("select state from followups where oid=? and state in ('due','submitted')",o['id']) if o else None
+    return jsonify(id=i,proofEnabled=automatic,followState=follow[0] if follow else None,checkoutPaused=bool(x['price'] and not a and seller_paused(x)),grade=x['grade'] if not g.guest and x['folder'].endswith('/期末资料') else '',canDelete=can_delete_item(x),original=etag(x) if x['owner']==g.uid or g.admin else None,description=x['description'],bio=x['bio'],link=x['link'] if a else None,code=x['code'] if a else None,access=a,order=dict(o) if o else None,comments=comments('item',i))
 from flask import redirect
 from urllib.parse import quote
 def bucket(prefix=''):

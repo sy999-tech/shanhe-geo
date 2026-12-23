@@ -1,5 +1,6 @@
 """Point balances are derived from signed integer half-points in the private database."""
 import hashlib
+from datetime import date, timedelta
 import secrets
 import os
 import re
@@ -86,11 +87,17 @@ def balance(one, uid):
     return one('select coalesce(sum(units),0) from point_entries where uid=?',uid)[0]
 
 
+def monday(day):
+    value=date.fromisoformat(day)
+    return (value-timedelta(days=value.weekday())).isoformat()
+
+
 def summary(one):
     if not g.user or g.guest:
         return None
     day=today(one)
-    return dict(day=day,balance=balance(one,g.uid)/2,
+    muted=one('select 1 from metadata where k=? and v=?','points-invite:'+str(g.uid),monday(day))
+    return dict(day=day,inviteWeek=monday(day),inviteMuted=bool(muted),balance=balance(one,g.uid)/2,
                 checked=bool(one('select 1 from checkins where uid=? and day=?',g.uid,day)))
 
 
@@ -207,6 +214,13 @@ def install(app,env):
             group by digest having count(*)>1""")
         return done(groups=[[int(v) for v in r['ids'].split(',')] for r in groups],
             indexed=one('select count(*) from catalog_fingerprints')[0],pending=len(missing(env)),failures=failures)
+
+    @app.post('/api/mute-points-week')
+    def mute_points_week():
+        check(g.uid and not g.guest)
+        sql('insert or replace into metadata values(?,?)','points-invite:'+str(g.uid),monday(today(one)))
+        sql('update revisions set id=id+1')
+        return done()
 
     @app.post('/api/checkin')
     def checkin():

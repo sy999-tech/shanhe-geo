@@ -405,6 +405,29 @@ def storage_totals():
         from items where status not in ('private','deleted') and blob is not null and blob!=''
         group by 1""")}
 
+def volume_breakdown():
+    # Count only local files, without sending names, paths or receipt contents.
+    bins={k:0 for k in ('database','copies','proofs','books','local','other')}
+    local={r[0] for r in sql("select blob from items where blob is not null and blob not like 's3:%'")}
+    for folder,dirs,files in os.walk(DATA,followlinks=False):
+        parent=Path(folder)
+        for name in files:
+            path=parent/name
+            try:
+                if path.is_symlink():continue
+                size=path.stat().st_size
+            except OSError:
+                continue
+            if parent==DATA and name.startswith('atlas.db'):kind='database'
+            elif backups.folder in path.parents:kind='copies'
+            elif parent==DATA/'payment-images':kind='proofs'
+            elif parent==BLOBS and name.startswith('book-'):kind='books'
+            elif parent==BLOBS and name in local:kind='local'
+            else:kind='other'
+            bins[kind]+=size
+    return bins
+
+
 def pool_limit(name):
     # Conservative planning thresholds for catalog files, not a provider quota.
     raw=os.getenv(name,'')
@@ -444,7 +467,7 @@ def operations():
     released=one("select v from metadata where k='proof-immediate-v1'")
     return jsonify(released=int(released[0]) if released else 0,note=json.loads(note[0]) if note else None,pools=storage_totals(),primary=bool(os.getenv('BUCKET')),extra=extra_ready(),
         limits=[pool_limit('PRIMARY_TARGET_GB'),pool_limit('EXTRA_TARGET_GB')],
-        volume=dict(total=usage.total,free=usage.free),backup=backups.status()['latest'],
+        volume=dict(total=usage.total,free=usage.free,parts=volume_breakdown()),backupCount=len(backups.copies()),backupError=backups.error,backup=backups.status()['latest'],
         project=project if re.fullmatch('[a-f0-9-]{36}',project) else '',
         links=links[0],campus=links[1],review=links[2],
         users=one('select count(*) from users')[0],

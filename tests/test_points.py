@@ -33,6 +33,15 @@ post(second,'login',student='WALLET1',password='samplePWD')
 post(guest,'guest')
 assert guest.get('/api/points').status_code==403
 assert guest.get('/api/state').json['points'] is None
+post(guest,'mute-points-week',403)
+from unittest.mock import patch
+with patch.object(app.points,'today',return_value='2027-01-03'):
+    post(buyer,'mute-points-week')
+    state=second.get('/api/state').json
+    assert state['points']['inviteMuted'] and state['points']['inviteWeek']=='2026-12-28'
+    assert not state['muted'] and not seller.get('/api/state').json['points']['inviteMuted']
+with patch.object(app.points,'today',return_value='2027-01-04'):
+    assert not buyer.get('/api/state').json['points']['inviteMuted']
 post(guest,'checkin',403)
 post(guest,'redeem',403)
 post(buyer,'duplicates',403)

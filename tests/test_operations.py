@@ -32,7 +32,13 @@ def stats():
     r=a.get('/api/operations')
     assert r.status_code==200 and b'sample-code' not in r.data and b'test-file' not in r.data
     return r.get_json()
+(app.DATA/'payment-images'/'private-image.jpg').write_bytes(b'x'*301)
+(app.BLOBS/'book-photo').write_bytes(b'y'*104)
+assert app.backups.refresh()
 d=stats()
+parts=d['volume']['parts']
+assert parts['proofs']==301 and parts['books']==104 and parts['database']>0 and parts['copies']>0
+assert 'private-image' not in str(d) and d['backupCount']==1
 assert d['note']['spent']==.12 and d['campus']==1 and d['review']>=1
 class Store:
     def upload_file(self,path,name,key):

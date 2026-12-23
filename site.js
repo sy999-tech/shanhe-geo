@@ -72,14 +72,15 @@ function schedulePopup(){
   clearTimeout(popupTimer);
   popupTimer=setTimeout(()=>{
     const message=S?.settings?.popup_notice;
-    if(!S?.user || !message || modal.open || (typeof recoveryPending!=='undefined' && recoveryPending))return;
+    if(!S?.user || modal.open || (typeof recoveryPending!=='undefined' && recoveryPending))return;
+    if(showPointsInvite() || !message || page==='公告栏')return;
     const key='shanhe-popup-'+(S.user.id||'guest');
     let seen=popupMemory[key];
     try{seen=localStorage.getItem(key)||seen}catch(e){}
     if(seen===message)return;
     popupVisible={key,message};
     dialog('公告提醒',`<p class="popup-message">${richText(message)}</p><div class="flex">${btn('close','我知道了','','primary')}</div>`);
-  },700);
+  },pointsInviteFor==null?700:180);
 }
 modal.addEventListener('close',()=>{
   if(popupVisible){
@@ -140,8 +141,11 @@ if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('messag
  if(e.data==='payment-alert')goToReceipts()
 })
 
-function rightsReminder(){
- if(!S?.user||modal.open)return
+function rightsReminder(fresh=false){
+ if(!S?.user)return
+ queuePointsInvite(fresh)
+ schedulePopup()
+ if(modal.open)return
  if(S.muted){
   openFeedbackLink()
   if(!modal.open)openPushRoute()
@@ -745,7 +749,7 @@ document.addEventListener('submit',async e=>{
  else if(a==='upload'||a==='edit'||a==='visibility')await detail(id||res.id)
  else if(a==='post')await post(res.id)
  else modal.close()
- if(a==='register'||a==='login'){await bindOnline();rightsReminder();if(modal.open)return}
+ if(a==='register'||a==='login'){await bindOnline();rightsReminder(true);if(modal.open)return}
  if(res.reward){toast((a==='upload'?'资料已发布':'已回复')+'，获得 '+pointsText(res.reward));return}
  if(a==='bulk-pricing'){toast('已更新 '+res.changed+' 份资料，另有 '+(res.total-res.changed)+' 份设置未变');return}
  toast(({login:'已登录',register:'注册成功',password:'密码已修改',upload:'资料已发布',visibility:'资料已发布',post:'需求已发布',folder:'目录已建立',course:'课程已添加，目录已同步',announcement:'公告已保存',comment:'已发送'})[a]||'已保存')
@@ -765,7 +769,19 @@ document.addEventListener('click',async e=>{
  case 'eye':{const input=b.previousElementSibling;input.type=input.type==='password'?'text':'password';b.innerHTML=ic(input.type==='text'?'hide':'eye');b.title=input.type==='text'?'隐藏密码':'显示密码';b.setAttribute('aria-label',b.title);break}
  case 'note':dialog('地貌手记',`<div class="terrain"></div><h2>${notes[scene][0]}</h2><p>${notes[scene][1]}</p>${btn('nextnote','下一篇 '+ic('arrow'),'','link')}`);break
  case 'nextnote':scene=(scene+1)%notes.length;$('.fieldnote button').innerHTML=ic('compass',25)+'<span>地貌手记</span><i></i>'+notes[scene][0]+ic('more',16);$('.fieldnote button').click();break
- case 'mute':await api('mute-notice',{});S.muted=true;modal.close();toast('此账号已关闭登录提醒');break
+ case 'mute':await api('mute-notice',{});S.muted=true;modal.close();toast('已关闭校内使用提醒');break
+ case 'mutePointsWeek':{
+  const uid=S.user.id
+  await api('mute-points-week',{})
+  if(S.user?.id===uid){
+   S.points.inviteMuted=true
+   pointsInviteFor=null
+   if(modal.querySelector('.points-invite'))modal.close()
+   toast('积分提醒已暂停至下周一（北京时间）')
+  }
+  break
+ }
+ case 'pointsNews':goPointsNews();break
  case 'close':modal.close();break
  case 'editNews':editNews(v);break
  case 'removeNews':{
@@ -1029,6 +1045,15 @@ function opsMeter(title,n,total,note,format=opsSize){
  <progress aria-label="${title}" class="${ratio>=.9?'high':flag?'watch':''}" value="${Math.min(1,ratio)}" max="1"></progress>
  <small>${flag?flag+' · ':''}${note}</small></div>`
 }
+function diskDetails(d){
+ const names={database:'数据库及日志',copies:'数据库备份（'+d.backupCount+' 份）',proofs:'付款截图（保留 7 天）',books:'二手书照片',local:'磁盘上的资料原件',other:'其他文件及上传暂存'}
+ const parts=Object.entries(d.volume.parts).sort((a,b)=>b[1]-a[1])
+ const alert=d.volume.free<=64*1024**2?'磁盘空间紧张，可能影响截图提交或备份。':d.volume.free<=140*1024**2?'较大的文件可能无法暂存，建议使用网盘外链。':''
+ return `<section class="disk-parts"><h3>磁盘占用明细</h3>
+ ${parts.map(([k,bytes])=>`<div class="flex between"><span>${names[k]}</span><b>${opsSize(bytes)}</b></div>`).join('')}
+ <small>按本地文件大小统计，不含存储桶原件。系统保留空间和文件系统开销会影响可用容量。</small>
+ ${alert||d.backupError?`<p class="notice">${alert}${esc(d.backupError||'')}</p>`:''}</section>`
+}
 async function operations(){
  const d=await api('operations')
  if(!S.user?.admin||page!=='开发者')return
@@ -1051,6 +1076,7 @@ async function operations(){
  ${d.primary||d.pools.primary?pool('primary',0,'主存储桶'):''}
  ${d.extra||d.pools.extra?pool('extra',1,'扩展桶'+(d.extra?'':' · 未连接')):'<small>扩展桶尚未配置，未计入容量。</small>'}
  ${opsMeter('服务器磁盘',d.volume.total-d.volume.free,d.volume.total,'文件系统可用 '+opsSize(d.volume.free)+' · 含数据库与临时文件')}
+ ${diskDetails(d)}
  <small>桶容量为规划参考值，未含外部文件及未登记对象。实际配额请查看服务商后台。达到 70% 和 90% 时在此提示。</small>
  <p>最近数据库备份　${d.backup?memberDate(d.backup):'暂无'}　${btn('backupInfo','查看备份','','link')}</p>
  <h3>网盘外链 · ${d.links} 份</h3>

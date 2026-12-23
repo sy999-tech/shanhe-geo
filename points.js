@@ -90,3 +90,47 @@ async function duplicateReport(){
  ${result.pending?'<p class="notice">仍有 '+result.pending+' 份暂未读到，请稍后重试。</p>':''}
  ${groups||'<p class="hint">已核对范围内未发现重复资料。</p>'}`)
 }
+
+// Queue only on sign-in or session restore. Ordinary renders must never re-open this dialog.
+let pointsInviteFor=null
+function queuePointsInvite(fresh){
+ pointsInviteFor=null
+ if(!S?.user||S.user.guest||!S.points||S.points.inviteMuted||page!=='资料库'||location.hash||dueOrders().length)return
+ const uid=S.user.id
+ try{
+  if(!fresh&&sessionStorage.getItem('shanhe-points-invite-v1-'+uid)===S.points.inviteWeek)return
+ }catch{}
+ pointsInviteFor=uid
+}
+function showPointsInvite(){
+ if(pointsInviteFor==null||modal.open)return false
+ const uid=pointsInviteFor
+ pointsInviteFor=null
+ if(uid!==S?.user?.id||S.user.guest||!S.points||S.points.inviteMuted||page!=='资料库'||location.hash||dueOrders().length)return false
+ dialog('上传资料，赚积分',`<section class="points-invite">
+ <div class="invite-map">
+ <h3>积分可以兑换资料</h3>
+ <p>每 100 积分可兑换标价 1 元的资料。</p>
+ </div>
+ <p>每上传一份不重复的资料，获得 <strong>2 积分</strong>。分享一份你整理的复习笔记，让同学少走弯路。</p>
+ <small>仅分享你有权发布的内容。资料下架或删除后，上传奖励会收回。</small>
+ <div class="flex between">${btn('pointsNews',ic('broadcast',17)+'查看公告，了解详情','','link')}${btn('upload',ic('upload',17)+'上传资料','','primary')}</div>
+ ${btn('mutePointsWeek','本周不再提醒','','link week-mute')}
+ </section>`)
+ try{sessionStorage.setItem('shanhe-points-invite-v1-'+uid,S.points.inviteWeek)}catch{}
+ return true
+}
+function goPointsNews(){
+ modal.close()
+ navigate('公告栏')
+ shell()
+ const news=[...document.querySelectorAll('.dispatch')]
+ const article=news.find(el=>/积分.{0,10}兑换/.test(el.querySelector('p')?.textContent||''))||
+    news.find(el=>el.textContent.includes('积分'))
+ if(!article){window.scrollTo(0,0);return}
+ const rule=[...article.querySelectorAll('p strong')].find(el=>el.textContent.trim()==='积分')
+ const target=rule||article
+ target.tabIndex=-1
+ target.focus({preventScroll:true})
+ target.scrollIntoView({block:rule?'center':'start'})
+}

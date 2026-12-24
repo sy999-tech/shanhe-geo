@@ -272,7 +272,7 @@ function children(p){
  return [...new Set(S.folders.filter(f=>f.startsWith(start)).map(f=>f.slice(start.length).split('/')[0]))]
 }
 function homeTip(){
- return `<button type="button" class="home-tip" data-act="donate" aria-label="微信打赏开发者">
+ return `<div class="home-tip">
  <svg class="tea" aria-hidden="true" width="62" height="62" viewBox="0 0 72 72" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
  <ellipse cx="33" cy="58" rx="27" ry="4" fill="#e2c49a" stroke="none"/>
  <path d="M18 25h33v15c0 11-6 15-16 15h-2c-10 0-15-6-15-16Z" fill="#fff9e9"/>
@@ -281,8 +281,15 @@ function homeTip(){
  <path d="M21 45l7-7 3 3m2 3 7-8 5 6" stroke="#e5f2db" stroke-width="1.6"/>
  <circle cx="35" cy="31" r="2.8" stroke="none" fill="#d97346"/></svg>
  <span class="tip-copy"><b>支持山河集</b><span>感谢你支持资料整理与网站维护</span></span>
- <span class="tip-action"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21 3.5 12.6C-2.4 6.7 5.8-1.5 12 5.1c6.2-6.6 14.4 1.6 8.5 7.5Z"/></svg>微信打赏</span>
- </button>`
+ <div class="tip-buttons"><button type="button" class="tip-action rank-open" data-act="ranking"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M1 7h4v8H1zM6 1h4v14H6zM11 5h4v10h-4z"/></svg>下载排行</button>
+ <button type="button" class="tip-action" data-act="donate"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21 3.5 12.6C-2.4 6.7 5.8-1.5 12 5.1c6.2-6.6 14.4 1.6 8.5 7.5Z"/></svg>微信打赏</button></div>
+ </div>`
+}
+function downloadBoard(items){
+ const top=items.filter(x=>x.status==='public'&&x.downloads>0).sort((a,b)=>b.downloads-a.downloads||b.id-a.id).slice(0,20)
+ dialog('资料下载排行榜',`<div class="flex"><strong>累计下载 · 前 20 名</strong>${btn('ranking','刷新榜单','','light')}</div>
+ <p>从榜单上线起统计站内下载，不含上传者本人和网盘外链。</p>
+ ${top.map((x,i)=>btn('item',`<b>${String(i+1).padStart(2,'0')}</b><span>${esc(x.displayTitle||x.title)}<small>${esc(x.author)} · ${esc(x.ext)}</small></span><strong>${x.downloads} 次</strong>`,x.id,'rank-row')).join('')||'<p>还没有下载记录。首次下载后，资料就会上榜。</p>'}`)
 }
 function library(){
  const home=page==='资料库'
@@ -828,6 +835,7 @@ document.addEventListener('click',async e=>{
   if(a==='feedback')e.preventDefault()
   if(S.user.guest){dialog('问题反馈','<p>请登录后提交反馈，方便开发者回复。</p>'+btn('logout','前往登录','','primary'));break}
   await helpdesk();break
+ case 'ranking':downloadBoard((await api('state')).items);break
  case 'donate':await tip();break
  case 'operations':await operations();break
  case 'backupInfo':await backupInfo();break

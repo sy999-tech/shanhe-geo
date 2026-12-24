@@ -62,6 +62,12 @@ Image.new('RGB',(8,8),'red').save(f,'PNG')
 f.seek(0)
 i=post(b,'upload',file=(f,'img.png'),**base)['id']
 assert b.get('/file/'+str(i)).status_code==302
+def count():
+    return next(x for x in b.get('/api/state').get_json()['items'] if x['id']==i)['downloads']
+assert count()==0
+assert a.head('/file/'+str(i)).status_code==302 and count()==0
+for n in (1,2):
+    assert a.get('/file/'+str(i)).status_code==302 and count()==n
 d=stats()
 assert d['extra'] and d['pools']['extra']['count']==1
 assert set(r['event'] for r in d['daily'])=={'link','upload','download'}

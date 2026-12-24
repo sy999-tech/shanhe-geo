@@ -163,6 +163,7 @@ def init():
     create table if not exists moderation(item integer primary key);
     create table if not exists marks(uid integer,item integer,primary key(uid,item));
     """)
+    sql("create table if not exists item_downloads(item integer primary key,total integer not null)")
     sql("create table if not exists ops_daily(day text,event text,n integer,bytes integer,primary key(day,event))")
     if 'linkExpiry' not in [row[1] for row in sql('pragma table_info(items)')]:
         sql("alter table items add column linkExpiry text not null default ''")
@@ -569,7 +570,7 @@ def state():
     credit=one("select v from metadata where k='library-credit'")
     conf['credit']=credit[0] if credit else ''
     if not g.user: return jsonify(settings=conf,user=None,revision=rev)
-    items=rows("""select i.id,i.title,i.materialYear,i.audience,i.folder,i.stage,i.schoolYear,i.edition,i.volume,i.cohort,i.teacher,i.ext,i.size,i.price,i.status,i.created,i.updated,i.linkExpiry,i.owner,
+    items=rows("""select i.id,i.title,coalesce((select total from item_downloads where item=i.id),0) downloads,i.materialYear,i.audience,i.folder,i.stage,i.schoolYear,i.edition,i.volume,i.cohort,i.teacher,i.ext,i.size,i.price,i.status,i.created,i.updated,i.linkExpiry,i.owner,
     coalesce(nullif(i.author,''),u.alias,'资料库') author,
     (i.source is not null or coalesce(u.admin,0)=1) libraryCredit,i.owner=? mine,m.item is not null marked,
     (select count(*) from comments where target='item' and tid=i.id) comments,
@@ -694,6 +695,9 @@ def download(i):
     result=serve_blob(x,'application/octet-stream',name+'.'+x['ext'].lower(),True)
     if request.method=='GET' and result.status_code<400:
         traffic('download',x['size'])
+        if x['status']=='public' and x['owner']!=g.uid and result.status_code in (200,302,307,206) and (
+                not request.range or request.range.ranges[0][0]==0):
+            sql("insert into item_downloads values(?,1) on conflict(item) do update set total=total+1",i)
         db().commit()
     return result
 import base64, subprocess, tempfile

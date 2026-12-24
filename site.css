@@ -741,3 +741,19 @@ dialog:has(.points-invite){width:min(480px,94vw)}
 @media(max-width:415px){.points-invite .flex{flex-direction:column-reverse}.points-invite .primary{width:100%}.points-invite .invite-map{padding:18px 14px}}
 .modalbody .points-invite .week-mute{align-self:center;justify-self:center;color:var(--dim);font-size:var(--small);padding:5px 12px}
 .disk-parts .flex{font-size:var(--small);border-bottom:1px solid var(--line);padding:6px 0}.disk-parts small{display:block;margin-top:8px}
+
+.tip-buttons{grid-column:1/-1;display:flex;gap:8px}
+.home-tip .tip-buttons button{flex:1;padding:9px 10px;border:0;cursor:pointer}
+.home-tip .tip-buttons .rank-open{background:#165b4e}
+.home-tip .tip-buttons .rank-open:hover{background:#103e35}
+.home-tip:hover .tip-buttons [data-act=donate]:not(:hover){background:#ac4729}
+.rank-row{display:grid;width:100%;grid-template-columns:32px minmax(0,1fr) auto;gap:10px;align-items:center;border:0;border-bottom:1px solid var(--line);background:transparent;text-align:left;padding:14px 8px;color:inherit;cursor:pointer}
+.rank-row:hover{background:#edf5ef}
+.rank-row span{overflow-wrap:anywhere;font-weight:600}
+.rank-row small{display:block;font-weight:400;color:#586964;margin-top:4px}
+.rank-row b{font:700 19px var(--serif);color:#62766d}
+.rank-row:nth-of-type(-n+3) b{color:#ab4627}
+.rank-row strong{color:#14584b;font-variant-numeric:tabular-nums}
+@media(max-width:880px){.home-tip .tip-buttons{grid-column:3}}
+@media(max-width:620px){.home-tip .tea,.home-tip .tip-copy span{display:none}.band .home-tip{grid-template-columns:1fr auto}.home-tip .tip-buttons{grid-column:2;gap:5px}.home-tip .tip-buttons button{padding:8px;font-size:13px}.tip-copy b{font-size:15px}}
+@media(max-width:360px){.tip-buttons svg{display:none}}

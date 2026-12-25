@@ -271,20 +271,14 @@ function children(p){
  const start=p?p+'/':''
  return [...new Set(S.folders.filter(f=>f.startsWith(start)).map(f=>f.slice(start.length).split('/')[0]))]
 }
-function homeTip(){
- return `<div class="home-tip">
- <svg class="tea" aria-hidden="true" width="62" height="62" viewBox="0 0 72 72" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
- <ellipse cx="33" cy="58" rx="27" ry="4" fill="#e2c49a" stroke="none"/>
- <path d="M18 25h33v15c0 11-6 15-16 15h-2c-10 0-15-6-15-16Z" fill="#fff9e9"/>
- <path d="M51 29c16-5 14 15 0 15M13 56h44M25 19c3-4-5-5-1-10m11 10c5-6-6-6-1-13m10 13c5-5-4-6 0-9"/>
- <path d="M19 42l9-9 6 6 6-8 10 11v2q-3 11-16 11-12 0-15-11Z" fill="#417961"/>
- <path d="M21 45l7-7 3 3m2 3 7-8 5 6" stroke="#e5f2db" stroke-width="1.6"/>
- <circle cx="35" cy="31" r="2.8" stroke="none" fill="#d97346"/></svg>
- <span class="tip-copy"><b>支持山河集</b><span>感谢你支持资料整理与网站维护</span></span>
- <div class="tip-buttons"><button type="button" class="tip-action rank-open" data-act="ranking"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M1 7h4v8H1zM6 1h4v14H6zM11 5h4v10h-4z"/></svg>下载排行</button>
- <button type="button" class="tip-action" data-act="donate"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21 3.5 12.6C-2.4 6.7 5.8-1.5 12 5.1c6.2-6.6 14.4 1.6 8.5 7.5Z"/></svg>微信打赏</button></div>
- </div>`
+function homeActions(){
+ return `<div class="home-tools">${search()}<div class="home-actions">
+ ${btn('latest',ic('upload',17)+'最新上传','','quick')}
+ ${btn('ranking',ic('dl',17)+'下载排行','','quick')}
+ ${btn('donate','<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21 3.5 12.6C-2.4 6.7 5.8-1.5 12 5.1c6.2-6.6 14.4 1.6 8.5 7.5Z"/></svg>支持作者','','quick')}
+ </div></div>`
 }
+let latestMode=false
 let rankRoot='',rankKind=''
 function downloadBoard(items){
  const visible=items.filter(x=>x.status==='public')
@@ -292,19 +286,19 @@ function downloadBoard(items){
  const kindOf=x=>x.folder.split('/').at(-1)
  const types=rankRoot?[...new Set(pool.map(kindOf))]:[]
  if(!types.includes(rankKind))rankKind=''
- const top=pool.filter(x=>x.downloads>0&&(!rankKind||kindOf(x)===rankKind)).sort((a,b)=>b.downloads-a.downloads||b.id-a.id).slice(0,20)
+ const top=pool.filter(x=>(latestMode||x.downloads>0)&&(!rankKind||kindOf(x)===rankKind)).sort((a,b)=>(latestMode?b.created-a.created:b.downloads-a.downloads)||b.id-a.id).slice(0,20)
  const tabs=(action,values,current,all)=>`<div class="rank-tabs">${['',...values].map(v=>btn(action,esc(v||all),v,v===current?'primary':'light')).join('')}</div>`
- dialog('资料下载排行榜',`${tabs('rankRoot',roots,rankRoot,'总榜')}
+ dialog(latestMode?'最新上传':'资料下载排行榜',`${tabs('rankRoot',roots,rankRoot,latestMode?'全部':'总榜')}
  ${types.length?tabs('rankKind',types,rankKind,'全部类型'):''}
- <div class="flex between"><strong>累计下载 · 前 20 名</strong>${rankRoot?btn('rankLibrary','进入'+rankRoot+' →',rankRoot,'link'):''}${btn('rankRefresh','刷新榜单','','link')}</div>
- <div class="rank-list">${top.map((x,i)=>btn('rankDetail',`<b>${String(i+1).padStart(2,'0')}</b><span>${esc(x.displayTitle||x.title)}<small>${esc(x.folder.split('/').slice(-2).join(' / '))} · ${esc(x.author)} · ${esc(x.ext)}</small></span><strong>${x.downloads} 次</strong>`,x.id,'rank-row')).join('')||'<p>这个分类还没有下载记录。</p>'}</div>
- <p>从榜单上线起统计站内下载，不含上传者本人和网盘外链。</p>`)
+ <div class="flex between"><strong>${latestMode?'最近上传 · '+top.length+' 份':'累计下载 · 前 20 名'}</strong>${rankRoot?btn('rankLibrary','进入'+rankRoot+' →',rankRoot,'link'):''}${btn('rankRefresh',latestMode?'刷新列表':'刷新榜单','','link')}</div>
+ <div class="rank-list">${top.map((x,i)=>btn('rankDetail',`<b>${String(i+1).padStart(2,'0')}</b><span>${esc(x.displayTitle||x.title)}<small>${esc(x.folder.split('/').slice(-2).join(' / '))} · ${esc(x.author)} · ${esc(x.ext)}</small></span><strong>${latestMode?day(x.created):x.downloads+' 次'}</strong>`,x.id,'rank-row')).join('')||(latestMode?'<p>这个分类还没有资料。</p>':'<p>这个分类还没有下载记录。</p>')}</div>
+ ${latestMode?'':'<p>从榜单上线起统计站内下载，不含上传者本人和网盘外链。</p>'}`)
 }
 function library(){
  const home=page==='资料库'
  if(!home&&!tab)tab=S.items.some(x=>x.reason&&x.mine)?'我的上传':'我的收藏'
  const mine=['我的收藏','我的上传','我的订单','收款核实','我的需求','我的积分']
- $('#view').innerHTML=band(home?'地理资料库':S.user.alias,home?S.settings.subtitle:`${S.user.admin?'开发者':'成员'} · ${S.items.filter(x=>x.mine).length} 份上传，${S.items.filter(x=>x.marked).length} 份收藏`,home?search()+homeTip():btn('account',ic('user')+'账号设置','','light'))+
+ $('#view').innerHTML=band(home?'地理资料库':S.user.alias,home?S.settings.subtitle:`${S.user.admin?'开发者':'成员'} · ${S.items.filter(x=>x.mine).length} 份上传，${S.items.filter(x=>x.marked).length} 份收藏`,home?homeActions():btn('account',ic('user')+'账号设置','','light'))+
  `<div class="layout"><aside>${tab==="我的积分"&&!home?"":pointShortcut()}<h3>${home?'资料目录':'我的空间'}</h3>
  ${home?[['','全部资料','grid'],...roots.map((s,i)=>[s,s,['book','map','files'][i]])].map(([v,n,icon])=>btn('path',ic(icon)+n+'<small>'+S.items.filter(x=>under(x.folder,v)&&x.status!=='hidden').length+'</small>',v,(!v&&!path||v&&under(path,v))?'active':'')).join(''):btn('bookPending',ic('book')+'二手书 · 待评价'+badge(S.bookPending),'','book-pending')+mine.map((n,i)=>btn('tab',ic(['mark','upload','files','shield','chat','compass'][i])+n+(i===3&&pendingReceipts()?' ('+pendingReceipts()+')':''),n,n===tab?'active':'')).join('')}
  ${home?`<div class="sidebottom">${btn('plan',ic('compass')+'培养方案'+ic('more',14))}${btn('about',ic('shield')+'分享须知'+ic('more',14))}</div>`:''}</aside>
@@ -691,7 +685,7 @@ async function detail(i,fromRank=false){
   const choice=redemptionChoice(x,o)
   action=o?action+choice:choice+action
  }
- dialog(x.displayTitle,`${fromRank===true?btn('rankBack','← 返回排行榜','','link')+'<br>':''}${x.reason?'<p class="notice">已退回 · '+richText(x.reason)+'</p>':''}<small>${esc(x.folder.replaceAll('/',' › '))}</small>
+ dialog(x.displayTitle,`${fromRank===true?btn('rankBack',latestMode?'← 返回最新上传':'← 返回排行榜','','link')+'<br>':''}${x.reason?'<p class="notice">已退回 · '+richText(x.reason)+'</p>':''}<small>${esc(x.folder.replaceAll('/',' › '))}</small>
  <div class="flex between"><p>${memberLink(x.owner,byline(x))} · 发布于 ${day(x.created)} · ${money(x.price)}</p>${btn('mark',ic('mark')+(x.marked?'已收藏':'收藏'),i,'link '+(x.marked?'marked':''))}</div>
  ${d.grade&&x.folder.endsWith('/期末资料')?'<div class="grade"><b>上传者成绩参考</b><p>'+esc(d.grade)+'</p><small>成绩由上传者提供，仅供参考。</small></div>':''}
  ${x.audience?'<p>适用学段　'+esc(x.audience)+'</p>':''}
@@ -844,9 +838,9 @@ document.addEventListener('click',async e=>{
   if(a==='feedback')e.preventDefault()
   if(S.user.guest){dialog('问题反馈','<p>请登录后提交反馈，方便开发者回复。</p>'+btn('logout','前往登录','','primary'));break}
   await helpdesk();break
- case 'ranking':case 'rankRefresh':
+ case 'latest':case 'ranking':case 'rankRefresh':
   S=await api('state')
-  if(a==='ranking')rankRoot=rankKind=''
+  if(a!=='rankRefresh'){latestMode=a==='latest';rankRoot=rankKind=''}
   downloadBoard(S.items);break
  case 'rankRoot':rankRoot=v;rankKind='';downloadBoard(S.items);break
  case 'rankKind':rankKind=v;downloadBoard(S.items);break

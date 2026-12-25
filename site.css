@@ -305,30 +305,6 @@ footer button+button{margin-left:10px}
 .board-guide small{margin-top:16px}
 form[data-form=announcement] textarea{min-height:210px}
 @media(max-width:850px){.board-body{grid-template-columns:1fr;gap:10px;margin-top:18px}.band .signature{display:block;border:none;padding:0;margin:3px 0 0}.mast .signature{margin:4px 0 0 55px}.bulletin .board-jump{grid-column:1;grid-row:1;justify-self:start}.board-title{min-height:135px}}
-.home-tip{position:absolute;right:clamp(24px,3vw,40px);top:50%;transform:translateY(-50%);display:grid;grid-template-columns:56px 1fr;gap:11px 13px;background:#fffaf0fa;color:#1e483d;text-align:left;padding:17px 20px 18px;border-radius:15px;border:1px solid #fffef7;box-shadow:0 5px 22px #23372826;transition:box-shadow .18s ease}
-.home-tip:hover{box-shadow:0 6px 25px #182f3140}
-.home-tip .tea{width:56px;height:56px;grid-row:1;align-self:center}
-.tip-copy{display:grid;gap:4px}
-.tip-copy b{font:700 20px/1.35 var(--serif);letter-spacing:.035em}
-.tip-copy span{color:#635949;font-size:12px;line-height:1.55}
-.tip-action{grid-column:1/-1;display:flex;justify-content:center;align-items:center;gap:7px;padding:8px 16px;border-radius:8px;background:#ac4729;color:white;font-size:14px;font-weight:600;line-height:1.55;white-space:nowrap}
-.home-tip:hover .tip-action,.home-tip:focus-visible .tip-action{background:#91361d}
-@media(min-width:881px) and (max-width:1020px){.band .search{max-width:54%}.home-tip{right:22px;padding:14px 16px}}
-@media(max-width:880px){
- .band:has(.home-tip){overflow:visible;margin-bottom:98px}
- .band:has(.home-tip):before{border-radius:inherit}
- .home-tip{top:calc(100% + 12px);transform:none;right:0;left:0;width:100%;grid-template-columns:48px 1fr auto;padding:11px 15px;gap:10px;border:1px solid #ead9bd;border-radius:12px;background:#fff8ea;box-shadow:none}
- .home-tip .tea{width:46px;height:46px}
- .home-tip .tip-action{grid-column:3;min-height:40px;padding:8px 14px}
- .tip-copy b{font-size:17px}.tip-copy{gap:2px}
-}
-@media(max-width:460px){
- .home-tip{padding:10px;gap:7px;grid-template-columns:36px 1fr auto}
- .home-tip .tea{width:36px;height:42px}
- .home-tip .tip-action{font-size:13px;padding:8px 10px;gap:4px}
- .tip-copy span{font-size:11px}
-}
-@media(max-width:376px){.home-tip .tea{display:none}.home-tip{grid-template-columns:1fr auto}.home-tip .tip-action{grid-column:2}.tip-copy span{font-size:10px}}
 .sale{display:grid;gap:14px;background:#f9f5e9;border:1px solid #e8dfc7;border-radius:12px;padding:15px;min-width:0}
 .sale .radios{gap:14px}
 .sale #paybox{border-top:1px solid #e8dfc7;padding-top:14px;gap:14px}
@@ -742,11 +718,6 @@ dialog:has(.points-invite){width:min(480px,94vw)}
 .modalbody .points-invite .week-mute{align-self:center;justify-self:center;color:var(--dim);font-size:var(--small);padding:5px 12px}
 .disk-parts .flex{font-size:var(--small);border-bottom:1px solid var(--line);padding:6px 0}.disk-parts small{display:block;margin-top:8px}
 
-.tip-buttons{grid-column:1/-1;display:flex;gap:8px}
-.home-tip .tip-buttons button{flex:1;padding:9px 10px;border:0;cursor:pointer}
-.home-tip .tip-buttons .rank-open{background:#165b4e}
-.home-tip .tip-buttons .rank-open:hover{background:#103e35}
-.home-tip:hover .tip-buttons [data-act=donate]:not(:hover){background:#ac4729}
 .rank-row{display:grid;width:100%;grid-template-columns:32px minmax(0,1fr) auto;gap:10px;align-items:center;border:0;border-bottom:1px solid var(--line);background:transparent;text-align:left;padding:14px 8px;color:inherit;cursor:pointer}
 .rank-row:hover{background:#edf5ef}
 .rank-row span{overflow-wrap:anywhere;font-weight:600}
@@ -754,10 +725,17 @@ dialog:has(.points-invite){width:min(480px,94vw)}
 .rank-row b{font:700 19px var(--serif);color:#62766d}
 .rank-row:nth-of-type(-n+3) b{color:#ab4627}
 .rank-row strong{color:#14584b;font-variant-numeric:tabular-nums}
-@media(max-width:880px){.home-tip .tip-buttons{grid-column:3}}
-@media(max-width:620px){.home-tip .tea,.home-tip .tip-copy span{display:none}.band .home-tip{grid-template-columns:1fr auto}.home-tip .tip-buttons{grid-column:2;gap:5px}.home-tip .tip-buttons button{padding:8px;font-size:13px}.tip-copy b{font-size:15px}}
-@media(max-width:360px){.tip-buttons svg{display:none}}
 .rank-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
 .rank-tabs button{min-height:34px;padding:6px 11px;font-size:14px;border-radius:20px}
 .rank-tabs+.rank-tabs button{font-size:13px;padding:5px 9px}
 .rank-list{margin:12px 0;border-top:1px solid var(--line)}
+
+.home-tools{display:flex;align-items:center;justify-content:space-between;width:100%;margin-top:20px;gap:18px}
+.home-tools .search{margin:0;min-width:0}
+.home-actions{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;flex:none}
+.home-actions .quick{display:flex;align-items:center;justify-content:center;gap:7px;padding:0 16px;min-height:46px;border:0;border-radius:10px;background:#fffaf0;color:#14483f;font-size:15px;font-weight:600;white-space:nowrap;box-shadow:0 2px 10px #213e3720;cursor:pointer}
+.home-actions [data-act=ranking]{background:#165b4e;color:white}
+.home-actions [data-act=donate]{background:#a94529;color:white}
+.home-actions .quick:hover{filter:brightness(.92)}
+@media(max-width:880px){.home-tools{flex-direction:column;align-items:start;gap:10px}.home-actions,.home-tools .search{width:min(100%,460px)}.home-actions .quick{padding:0 3px;min-width:0;font-size:14px;gap:4px}.home-actions{gap:6px}}
+@media(max-width:420px){.home-actions svg{display:none}.home-actions .quick{font-size:13px}}
